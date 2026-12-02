@@ -155,7 +155,7 @@ private fun ProfileEditor(p: Profiles.Profile, onDone: () -> Unit) {
                         }
                     }
                 }
-                Text("Your own photo: open the phone remote (Settings → Phone remote) on your phone and choose a photo under "Profile pictures".",
+                Text("Your own photo: open the phone remote (Settings → Phone remote) on your phone and choose a photo under \"Profile pictures\".",
                     color = C.Faint, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Chip("✎ Rename", false, onClick = { renaming = true })
