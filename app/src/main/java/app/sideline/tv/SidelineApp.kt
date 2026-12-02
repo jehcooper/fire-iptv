@@ -33,6 +33,7 @@ class SidelineApp : Application(), ImageLoaderFactory {
         scores.start()
         app.sideline.tv.data.Discover.startWarming(repo)
         app.sideline.tv.data.Trakt.start()
+        app.sideline.tv.data.PhoneRemote.start(this)
 
         // Track whether any of our screens is showing, so score polling pauses when the app is in the background.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

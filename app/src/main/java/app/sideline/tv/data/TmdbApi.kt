@@ -16,6 +16,9 @@ object TmdbApi {
         val genres: List<Pair<String, String>>, val runtime: Int?, val score: Double?, val poster: String?, val backdrop: String?,
         val certification: String, val cast: List<Person>, val crew: String, val trailers: List<Video>,
         val more: List<Discover.Title>, val seasons: List<SeasonInfo>, val status: String, val network: String,
+        val imdbId: String? = null,
+        /** Film series this movie belongs to (TMDB collection id, name). */
+        val collection: Pair<String, String>? = null,
     ) {
         fun asTitle() = Discover.Title(id, isTv, title, year, overview, poster, backdrop, score)
     }
@@ -58,7 +61,7 @@ object TmdbApi {
         val ck = (if (isTv) "tv:" else "movie:") + id
         details[ck]?.let { return it }
         return try {
-            val extra = if (isTv) "credits,videos,recommendations,similar,content_ratings,aggregate_credits"
+            val extra = if (isTv) "credits,videos,recommendations,similar,content_ratings,aggregate_credits,external_ids"
                 else "credits,videos,recommendations,similar,release_dates"
             val o = Tmdb.get((if (isTv) "tv/" else "movie/") + id, mapOf("append_to_response" to extra, "include_video_language" to "en,null"))
                 ?: return null
@@ -99,8 +102,23 @@ object TmdbApi {
                 }?.filter { it.episodes > 0 } ?: emptyList(),
                 status = o.s("status") ?: "",
                 network = o["networks"].arr()?.firstOrNull()?.obj()?.s("name") ?: "",
+                imdbId = (o.s("imdb_id") ?: o["external_ids"].obj()?.s("imdb_id"))?.takeIf { it.startsWith("tt") },
+                collection = o["belongs_to_collection"].obj()?.let { c -> c.s("id")?.let { it to (c.s("name") ?: "Collection") } },
             ).also { details[ck] = it }
         } catch (e: Exception) { null }
+    }
+
+    private val collections = java.util.concurrent.ConcurrentHashMap<String, List<Discover.Title>>()
+
+    /** Every film in a series (TMDB collection), in release order. */
+    suspend fun collection(id: String): List<Discover.Title> {
+        collections[id]?.let { return it }
+        return try {
+            val parts = Tmdb.get("collection/$id")?.get("parts").arr()?.mapNotNull { it.obj() }.orEmpty()
+                .sortedBy { (it.s("release_date") ?: "9999").ifBlank { "9999" } }
+                .mapNotNull { title(it, false) }
+            parts.also { if (it.isNotEmpty()) collections[id] = it }
+        } catch (e: Exception) { emptyList() }
     }
 
     /** Episode list of one season (names, descriptions, stills, air dates). */

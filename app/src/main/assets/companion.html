@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Empire TV · Phone remote</title>
+<style>
+:root{--bg:#0b1118;--card:#141c26;--card2:#1c2632;--accent:#31b9d9;--gold:#d4af37;--text:#eef3f8;--muted:#9fb0c2;--faint:#6b7c8f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif}
+header{padding:18px 18px 8px;display:flex;align-items:center;gap:10px}header b{color:var(--gold);letter-spacing:.08em}
+main{padding:0 14px 40px;max-width:720px;margin:auto}
+.card{background:var(--card);border-radius:14px;padding:16px;margin:12px 0}
+input[type=search],input[type=text]{width:100%;padding:14px 16px;border-radius:12px;border:1px solid #2a3846;background:var(--card2);color:var(--text);font-size:18px}
+button{background:var(--accent);color:#04121a;border:0;border-radius:10px;padding:10px 14px;font-weight:700;font-size:15px}
+button.ghost{background:var(--card2);color:var(--text)}
+.muted{color:var(--muted)}.faint{color:var(--faint);font-size:13px}
+.row{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #1f2a36}.row:last-child{border:0}
+.row img{width:46px;height:68px;object-fit:cover;border-radius:6px;background:#222}.row img.logo{height:30px;width:54px;object-fit:contain;background:none}
+.row .t{flex:1;min-width:0}.row .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+h3{margin:18px 0 4px;font-size:13px;letter-spacing:.1em;color:var(--accent)}
+#msg{position:fixed;left:12px;right:12px;bottom:14px;background:var(--gold);color:#111;padding:12px 14px;border-radius:12px;font-weight:700;display:none}
+.code{font-size:34px;letter-spacing:10px;text-align:center}
+.prof{display:flex;align-items:center;gap:12px;padding:8px 0}.prof img,.prof .ph{width:54px;height:54px;border-radius:50%;object-fit:cover;background:var(--card2)}
+</style></head>
+<body>
+<header><b>EMPIRE TV</b><span class="muted">· phone remote</span></header>
+<main>
+  <div id="pair" class="card" style="display:none">
+    <div style="font-weight:700;font-size:18px">Connect this phone</div>
+    <p class="muted">Press the button: a 4-digit code appears on the TV. Type it here. You only do this once.</p>
+    <button id="ask">Show a code on the TV</button>
+    <div id="codeBox" style="display:none;margin-top:14px">
+      <input id="code" class="code" type="text" inputmode="numeric" maxlength="4" placeholder="····">
+      <button id="send" style="margin-top:10px;width:100%">Connect</button>
+    </div>
+    <p id="pairErr" class="faint"></p>
+  </div>
+
+  <div id="app" style="display:none">
+    <div class="card">
+      <input id="q" type="search" placeholder="Search movies, series, channels…" autocomplete="off" enterkeyhint="search">
+      <p class="faint" style="margin:8px 2px 0">Tip: tap the 🎤 on your phone keyboard to search by voice. Results play on the TV.</p>
+    </div>
+    <div id="results"></div>
+    <div class="card">
+      <div style="font-weight:700">Profile pictures</div>
+      <p class="faint">Pick a photo for a profile. It's cropped to a circle on the TV.</p>
+      <div id="profiles"></div>
+    </div>
+  </div>
+</main>
+<div id="msg"></div>
+<script>
+const $=id=>document.getElementById(id);
+let token=localStorage.getItem('empireToken')||'';
+function say(t){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(say.t);say.t=setTimeout(()=>m.style.display='none',3500)}
+async function api(path,opt={}){opt.headers=Object.assign({'X-Token':token},opt.headers||{});const r=await fetch(path,opt);if(r.status===401){showPair();throw new Error('pair')}return r.json()}
+function showPair(){$('pair').style.display='block';$('app').style.display='none'}
+function showApp(){$('pair').style.display='none';$('app').style.display='block';loadProfiles()}
+async function hello(){try{const r=await (await fetch('/api/hello',{headers:{'X-Token':token}})).json();r.ok?showApp():showPair()}catch(e){showPair()}}
+$('ask').onclick=async()=>{await fetch('/api/pair-request',{method:'POST'});$('codeBox').style.display='block';$('code').focus()};
+$('send').onclick=async()=>{const r=await (await fetch('/api/pair?code='+encodeURIComponent($('code').value.trim()),{method:'POST'})).json();
+  if(r.ok){token=r.token;localStorage.setItem('empireToken',token);showApp();say('Connected')}else $('pairErr').textContent=r.error||'Try again'};
+function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function section(title,items,type){if(!items.length)return'';return '<h3>'+title+'</h3><div class="card" style="margin-top:6px">'+items.map(i=>
+ '<div class="row"><img class="'+(type==='channel'?'logo':'')+'" src="'+esc(i.image)+'" onerror="this.style.visibility=\'hidden\'"><div class="t"><div><b>'+esc(i.name)+'</b></div><div class="faint">'+
+ esc(type==='channel'?(i.now||''):(i.year||''))+'</div></div><button data-t="'+type+'" data-id="'+esc(i.id)+'">▶ Play on TV</button></div>').join('')+'</div>'}
+let timer;$('q').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(search,350)});
+$('q').addEventListener('search',search);
+async function search(){const q=$('q').value.trim();if(q.length<2){$('results').innerHTML='';return}
+  const r=await api('/api/search?q='+encodeURIComponent(q));
+  const html=section('MOVIES',r.movies,'movie')+section('SERIES',r.series,'series')+section('CHANNELS',r.channels,'channel');
+  $('results').innerHTML=html||'<p class="muted" style="padding:0 6px">Nothing in your library matches “'+esc(q)+'”.</p>';
+  document.querySelectorAll('#results button').forEach(b=>b.onclick=async()=>{const p=await api('/api/play?type='+b.dataset.t+'&id='+encodeURIComponent(b.dataset.id),{method:'POST'});say(p.ok?p.message:(p.error||'Could not play'))})}
+async function loadProfiles(){const r=await api('/api/profiles');$('profiles').innerHTML=r.profiles.map(p=>
+ '<div class="prof">'+(p.photo?'<img src="/api/photo?id='+p.id+'&x='+Date.now()+'">':'<div class="ph"></div>')+'<div style="flex:1"><b>'+esc(p.name)+'</b></div>'+
+ '<label class="ghost" style="background:var(--card2);padding:10px 14px;border-radius:10px;font-weight:700">Choose photo<input type="file" accept="image/*" data-id="'+p.id+'" style="display:none"></label></div>').join('');
+ document.querySelectorAll('#profiles input[type=file]').forEach(inp=>inp.onchange=async()=>{const f=inp.files[0];if(!f)return;
+   const blob=await shrink(f);const res=await (await fetch('/api/photo?id='+inp.dataset.id,{method:'POST',headers:{'X-Token':token,'Content-Type':'image/jpeg'},body:blob})).json();
+   say(res.ok?'Picture updated on the TV':(res.error||'Upload failed'));loadProfiles()})}
+// Shrink big phone photos before sending (keeps it quick).
+function shrink(file){return new Promise(ok=>{const img=new Image();img.onload=()=>{const s=Math.min(img.width,img.height),c=document.createElement('canvas');c.width=c.height=Math.min(640,s);
+  c.getContext('2d').drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,c.width,c.height);c.toBlob(b=>ok(b),'image/jpeg',0.9)};img.src=URL.createObjectURL(file)})}
+hello();
+</script>
+</body></html>

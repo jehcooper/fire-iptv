@@ -32,7 +32,11 @@ object Play {
         // Free the stream connection a Live TV preview may be holding before full playback starts.
         app.sideline.tv.ui.PreviewControl.stop()
         pending = item
-        ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+        // Only one player at a time (one connection to the provider): close one that's already open.
+        PlayerActivity.open?.get()?.let { if (it !== ctx) it.finish() }
+        ctx.startActivity(Intent(ctx, PlayerActivity::class.java).apply {
+            if (ctx !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
     }
 
     fun channel(ctx: Context, c: Channel, queue: List<Channel> = listOf(c)) =

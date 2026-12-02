@@ -272,6 +272,11 @@ class Prefs(context: Context) {
     }
 
     // ---- Trakt ----
+    /** Your country (for official highlight sources that play where you are): "CA", "US", "IN", … */
+    private val _country = str("country", "")
+    val country: StateFlow<String> = _country
+    fun setCountry(c: String) { _country.value = c; sp.edit().putString("country", c).apply() }
+
     private val _traktClientId = str("traktClientId", "")
     val traktClientId: StateFlow<String> = _traktClientId
     private val _traktSecret = str("traktSecret", "")

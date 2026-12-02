@@ -679,9 +679,12 @@ fun RecapChip(game: Game, compact: Boolean = false) {
             if (busy) return@Chip
             busy = true; msg = null
             scope.launch {
+                // Official first: the NHL's own recap (hockey), then the league's channel and your country's broadcaster.
+                val nhl = if (game.leagueId == "nhl") app.sideline.tv.data.Recaps.nhlOfficial(game) else emptyList()
                 val r = app.sideline.tv.data.Recaps.find(game)
                 busy = false
-                if (r.videos.isNotEmpty()) list = r.videos.take(4) else msg = r.error
+                val all = nhl + r.videos
+                if (all.isNotEmpty()) list = (nhl + r.videos.take(4 - minOf(nhl.size, 2))).take(5) else msg = r.error
             }
         })
         msg?.let { Text(it, color = C.Gold, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp).width(320.dp)) }
@@ -704,23 +707,25 @@ private fun ClipBlock(title: String, rows: List<Pair<String, app.sideline.tv.spo
                 if (busy >= 0) return@FocusCard
                 busy = i
                 scope.launch {
-                    // 1) The NHL's own clip, played directly in our player.
-                    val nhl = if (clip.nhlId != null || clip.url != null) {
-                        msg = "Getting the NHL clip…"
+                    val hockey = clip.leaguePath == "hockey/nhl" || clip.nhlId != null
+                    // Hockey: only the NHL's own feed, played directly in our player.
+                    val nhl = if (hockey && (clip.nhlId != null || clip.url != null)) {
+                        msg = "Getting the official NHL clip…"
                         app.sideline.tv.data.ClipVideo.nhl(ctx, clip.nhlId, clip.url)
                     } else null
-                    // 2) ESPN's highlight video of it.
-                    val src = nhl ?: clip.direct?.let { app.sideline.tv.data.ClipVideo.espn(it) }
+                    // Other sports: ESPN's own clip only where ESPN is the official broadcaster (US).
+                    val src = nhl ?: clip.direct?.takeIf { !hockey && app.sideline.tv.data.Recaps.country() == "US" }?.let { app.sideline.tv.data.ClipVideo.espn(it) }
                     if (src != null) {
                         busy = -1; msg = null
-                        app.sideline.tv.player.ClipPlayerActivity.start(ctx, src.url, line, src.hls)
+                        app.sideline.tv.player.ClipPlayerActivity.start(ctx, src.url, line + if (hockey) " · NHL official" else "", src.hls)
                         return@launch
                     }
-                    // 3) YouTube.
+                    // Then YouTube: league channel first, then your country's official broadcaster, then others (marked).
                     msg = null
-                    val r = app.sideline.tv.data.Recaps.search(clip.query, System.currentTimeMillis() - 10 * 86_400_000L, clip.words)
+                    val r = app.sideline.tv.data.Recaps.search(clip.query, System.currentTimeMillis() - 10 * 86_400_000L, clip.words, clip.leaguePath)
                     busy = -1
-                    if (r.videos.isNotEmpty()) choose = line to r.videos.take(5) else msg = r.error ?: "No video of this one yet."
+                    if (r.videos.isNotEmpty()) choose = (if (hockey) "$line · Not the official NHL feed" else line) to r.videos.take(5)
+                    else msg = r.error ?: "No video of this one yet."
                 }
             }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), scaleOnFocus = 1f) { f ->
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -738,24 +743,41 @@ private fun ClipBlock(title: String, rows: List<Pair<String, app.sideline.tv.spo
 @Composable
 fun VideoListDialog(title: String, vids: List<app.sideline.tv.data.Recaps.Video>, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busyId by remember { mutableStateOf<String?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(680.dp).clip(RoundedCornerShape(16.dp)).background(C.Surface).padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-                Text("Pick a video · lengths shown on the right", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
+                Text("Official sources are listed first · lengths on the right", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
+                err?.let { Text(it, color = C.Gold, fontSize = 12.sp) }
                 vids.forEachIndexed { i, v ->
                     FocusCard(onClick = {
+                        if (v.id.startsWith("nhl:")) {
+                            // The NHL's own video: played directly, no YouTube.
+                            scope.launch {
+                                busyId = v.id
+                                val src = app.sideline.tv.data.ClipVideo.nhl(ctx, v.id.removePrefix("nhl:"), null)
+                                busyId = null
+                                if (src != null) { onDismiss(); app.sideline.tv.player.ClipPlayerActivity.start(ctx, src.url, "$title · ${v.title} · NHL official", src.hls) }
+                                else err = "The NHL video isn't available right now. Pick another."
+                            }
+                            return@FocusCard
+                        }
                         onDismiss()
-                        val order = listOf(v) + vids.filter { it.id != v.id }
+                        val yt = vids.filter { !it.id.startsWith("nhl:") }
+                        val order = listOf(v) + yt.filter { it.id != v.id }
                         app.sideline.tv.player.TrailerActivity.start(ctx, order.map { it.id }, order.map { it.title }, title, order.map { it.length })
                     }, modifier = Modifier.fillMaxWidth().let { if (i == 0) it.focusRequester(first) else it }, shape = RoundedCornerShape(10.dp), scaleOnFocus = 1.02f) { f ->
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(v.title, color = if (f) C.Text else C.Muted, fontSize = 15.sp, fontWeight = if (f) FontWeight.Bold else FontWeight.Medium, maxLines = 2,
                                     overflow = TextOverflow.Ellipsis)
-                                Text(v.channel, color = C.Faint, fontSize = 12.sp, maxLines = 1)
+                                Text(if (busyId == v.id) "Getting the NHL video…" else v.source, color = when (v.tier) { 0 -> C.Accent; 1 -> C.Muted; else -> C.Gold },
+                                    fontSize = 12.sp, maxLines = 1)
                             }
                             if (v.length.isNotBlank()) Text(v.length, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(start = 12.dp).background(C.Surface2, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))

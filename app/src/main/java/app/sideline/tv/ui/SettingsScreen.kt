@@ -109,6 +109,32 @@ fun SettingsScreen() {
         }
         item {
             Column {
+                SectionTitle("Phone remote")
+                val addr = app.sideline.tv.data.PhoneRemote.address
+                Text("Search your movies, series and channels from your phone — by voice too, with the microphone on your phone's keyboard — " +
+                    "and press \"Play on TV\". Also where you upload profile pictures. The first time, the TV shows a 4-digit code to type on the phone.",
+                    color = C.Muted, fontSize = 14.sp)
+                Spacer(Modifier.height(10.dp))
+                if (addr == null) Text("The stick doesn't seem to be on a network.", color = C.Gold, fontSize = 14.sp)
+                else Row(verticalAlignment = Alignment.CenterVertically) {
+                    QrCode(addr, Modifier.size(140.dp))
+                    Spacer(Modifier.width(18.dp))
+                    Column {
+                        Text("Scan, or open on a phone on the same Wi-Fi:", color = C.Muted, fontSize = 13.sp)
+                        Text(addr, color = C.Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("Tip: add it to your phone's home screen.", color = C.Faint, fontSize = 12.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Chip("Forget paired phones", false, onClick = {
+                            Confirm.ask("Forget paired phones?", "Each phone will need a new code to connect again.", "Forget", destructive = true) {
+                                app.sideline.tv.data.PhoneRemote.forgetPhones()
+                            }
+                        })
+                    }
+                }
+            }
+        }
+        item {
+            Column {
                 SectionTitle("IPTV accounts")
                 Text("Add each subscription and choose what it supplies. Everything shows together.", color = C.Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(12.dp))
@@ -259,6 +285,27 @@ fun SettingsScreen() {
                 }
                 Text("IMDb ratings on series tiles come from OMDb (free key, 1,000 lookups a day; results are saved for a week). " +
                     "Without it, tiles show your provider's own score marked ★.", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+
+        item {
+            Column {
+                SectionTitle("Your country (official highlights)")
+                val country by prefs.country.collectAsState()
+                val cur = country.ifBlank { "CA" }
+                Text("Recaps and goal videos come from official sources first: the league's own channel, then the official " +
+                    "broadcaster where you are (e.g. Sportsnet and TSN in Canada). Only videos allowed to play in your country are picked.",
+                    color = C.Muted, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 8.dp)) {
+                    items(app.sideline.tv.data.Recaps.COUNTRIES.size) { i ->
+                        val (code, name) = app.sideline.tv.data.Recaps.COUNTRIES[i]
+                        Chip(name, cur == code, onClick = { prefs.setCountry(code) })
+                    }
+                }
+                Text("Official broadcasters for ${app.sideline.tv.data.Recaps.COUNTRIES.firstOrNull { it.first == cur }?.second ?: cur}: " +
+                    app.sideline.tv.data.Recaps.BROADCASTERS[cur].orEmpty().joinToString(", "), color = C.Faint, fontSize = 12.sp)
             }
         }
 
@@ -857,7 +904,7 @@ private fun SpeedTestDialog(onDone: () -> Unit) {
 
 /** Black-on-white QR code for [text] (with the quiet margin scanners need). */
 @Composable
-private fun QrCode(text: String, modifier: Modifier = Modifier) {
+internal fun QrCode(text: String, modifier: Modifier = Modifier) {
     val bitmap = remember(text) {
         try {
             val hints = mapOf(com.google.zxing.EncodeHintType.MARGIN to 2,

@@ -92,7 +92,8 @@ fun LiveScreen() {
     val accounts by prefs.accounts.collectAsState()
     val multiAccount = remember(cats) { cats.map { it.accountId }.distinct().size > 1 }
 
-    var selected by rememberSaveable { mutableStateOf(if (favs.isNotEmpty()) FAV else "") }
+    // Opens on Favourites every time you come to Live TV.
+    var selected by remember { mutableStateOf(if (favs.isNotEmpty()) FAV else "") }
     var query by rememberSaveable { mutableStateOf("") }
     var guide by rememberSaveable { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -266,7 +267,12 @@ fun LiveScreen() {
                                 AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.fillMaxSize())
                             }
                             Spacer(Modifier.width(10.dp))
-                            Text(c.name, color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Column(Modifier.weight(1f)) {
+                                Text(c.name, color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                // What's on now, in small text (from the full TV guide).
+                                val nowOn = if (c.epgId == app.sideline.tv.data.NO_GUIDE) null else app.sideline.tv.data.FullGuide.nowOn(c.epgId)
+                                if (!nowOn.isNullOrBlank()) Text(nowOn, color = C.Faint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             if (c.key in favs) Text("★", color = C.Gold, fontSize = 18.sp)
                         }
                     }

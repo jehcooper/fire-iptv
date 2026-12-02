@@ -234,6 +234,18 @@ private fun TitlePage(page: Page.Title) {
                             d?.certification?.takeIf { it.isNotBlank() }?.let { RatingBadge(it); Spacer(Modifier.width(10.dp)) }
                             Text(meta.joinToString("  ·  "), color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                         }
+                        // IMDb, Rotten Tomatoes and Metacritic (via your OMDb key).
+                        val imdbId = d?.imdbId
+                        val scores by produceState<app.sideline.tv.data.Omdb.Scores?>(null, imdbId) {
+                            value = imdbId?.let { app.sideline.tv.data.Omdb.scores(it) }
+                        }
+                        scores?.takeIf { !it.isEmpty }?.let { sc ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
+                                sc.imdb?.let { ScorePill("IMDb", it, Color(0xFFF5C518), Color.Black) }
+                                sc.rottenTomatoes?.let { ScorePill("Rotten Tomatoes", it, Color(0xFFFA320A), Color.White) }
+                                sc.metacritic?.let { ScorePill("Metacritic", it, Color(0xFF66CC33), Color.Black) }
+                            }
+                        }
                         d?.tagline?.takeIf { it.isNotBlank() }?.let {
                             Text(it, color = C.Muted, fontSize = 15.sp, fontStyle = FontStyle.Italic, modifier = Modifier.padding(top = 8.dp))
                         }
@@ -374,6 +386,21 @@ private fun TitlePage(page: Page.Title) {
                 }
             }
 
+            // ---- The rest of the film series (TMDB collection), in release order ----
+            d?.collection?.let { (cid, cname) ->
+                item(key = "collection") {
+                    val parts by produceState<List<Discover.Title>>(emptyList(), cid) { value = TmdbApi.collection(cid) }
+                    if (parts.size > 1) Column {
+                        val have = parts.count { t -> index?.movie(t) != null }
+                        Text(cname, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text("${parts.size} films in release order · $have in your library", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
+                        LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                            items(parts, key = { "c" + it.tmdbId }) { t -> TitlePoster(t, index) }
+                        }
+                    }
+                }
+            }
+
             // ---- More like this ----
             val more = d?.more.orEmpty()
             if (more.isNotEmpty()) item(key = "more") {
@@ -509,3 +536,13 @@ private fun GridPage(title: String, subtitle: String, photo: String?, list: List
 /** Calls [onFocus] whenever focus moves into this element (or its children). */
 private fun Modifier.androidx_onFocusTop(onFocus: () -> Unit): Modifier =
     this.onFocusChanged { if (it.hasFocus) onFocus() }
+
+/** "IMDb 8.4" style score badge. */
+@Composable
+private fun ScorePill(source: String, value: String, bg: Color, fg: Color) {
+    Row(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x33FFFFFF)), verticalAlignment = Alignment.CenterVertically) {
+        Text(source, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.background(bg).padding(horizontal = 7.dp, vertical = 3.dp))
+        Text(value, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
+    }
+}

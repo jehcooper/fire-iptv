@@ -140,6 +140,7 @@ private fun Root() {
         ReminderHost()
         NewEpisodeHost()
         TeamCardHost()
+        PairCodeHost()
         ChannelMenuHost()
         PagesHost()
         TitleOptionsHost()

@@ -33,7 +33,7 @@ data class GameDetail(
  * an ESPN highlight video file ([direct]), then a YouTube search ([query]).
  */
 data class Clip(val line: String, val url: String?, val query: String, val words: List<String>,
-                val nhlId: String? = null, val direct: String? = null)
+                val nhlId: String? = null, val direct: String? = null, val leaguePath: String? = null)
 
 object GameDetails {
     /** ESPN's highlight videos for a game: (headline + description, best video link). */
@@ -147,10 +147,6 @@ object GameDetails {
         val periods = plays.mapNotNull { it["periodDescriptor"].obj() }.distinctBy { it.s("number") }
             .filter { it.s("periodType") != "SO" }
 
-        // ESPN's highlight videos for the same game (a fallback when the NHL clip can't be played).
-        val espnVids = try {
-            espnVideos(Net.getJson("https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/summary?event=${g.id}").obj())
-        } catch (e: Exception) { emptyList() }
         // Each goal's NHL video (when the league has posted it) and a YouTube search as a fallback.
         val dateText = java.text.SimpleDateFormat("MMM d yyyy", java.util.Locale.US).format(java.util.Date(if (g.startMillis > 0) g.startMillis else System.currentTimeMillis()))
         val clipsByPeriod = periods.map { pd ->
@@ -165,7 +161,7 @@ object GameDetails {
                     ?: nhlId?.let { "https://www.nhl.com/video/$it" }
                 Clip("$team · $scorerFull · ${p.s("timeInPeriod") ?: ""}", url,
                     "$last goal ${g.away?.shortName ?: ""} vs ${g.home?.shortName ?: ""} $dateText", listOf(last),
-                    nhlId = nhlId, direct = videoFor(espnVids, listOf(last)))
+                    nhlId = nhlId, leaguePath = "hockey/nhl")
             }
         }.filter { it.second.isNotEmpty() }
 
@@ -276,7 +272,7 @@ object GameDetails {
             val type = p["scoringType"].obj()?.s("displayName") ?: p["type"].obj()?.s("text") ?: if (soccer) "Goal" else ""
             val line = listOf(team, if (soccer) (who.ifBlank { "Goal" }) else (if (type.isNotBlank()) "$type: " else "") + who, clock).filter { it.isNotBlank() }.joinToString(" · ")
             val surname = who.split(" ").filter { it.length > 2 && it.first().isUpperCase() }.let { if (soccer) it.takeLast(1) else it.take(2) }
-            n to Clip(line, null, if (soccer) "$who goal $vs" else "$who $vs highlights", surname, direct = videoFor(espnVids, surname))
+            n to Clip(line, null, if (soccer) "$who goal $vs" else "$who $vs highlights", surname, direct = videoFor(espnVids, surname), leaguePath = l.path)
         }
         val grouped = clips.groupBy { it.first }.toSortedMap().map { (n, l2) -> periodName(n) to l2.map { it.second } }
         return GameDetail(clips = grouped, clipWord = if (soccer) "Goals" else "Scoring")

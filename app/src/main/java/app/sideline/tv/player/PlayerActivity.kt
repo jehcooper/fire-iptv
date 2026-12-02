@@ -178,8 +178,14 @@ class PlayerActivity : ComponentActivity() {
     private var keysCard by mutableStateOf<String?>(null)
     private var frameMatched = false
 
+    companion object {
+        /** The player that's open now (if any). */
+        @Volatile var open: java.lang.ref.WeakReference<PlayerActivity>? = null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        open = java.lang.ref.WeakReference(this)
         val item = Play.pending
         if (item == null) { finish(); return }
 
@@ -282,6 +288,12 @@ class PlayerActivity : ComponentActivity() {
             lifecycleScope.launch { delay(15_000); keysCard = null }
         }
 
+        // A phone asking to connect: show its code here too.
+        lifecycleScope.launch {
+            app.sideline.tv.data.PhoneRemote.pairCode.collect { code ->
+                if (code != null) { toast = "📱 Phone remote code: $code"; toastJob?.cancel(); toastJob = lifecycleScope.launch { delay(60_000); toast = null } }
+            }
+        }
         lifecycleScope.launch {
             SidelineApp.reminders.due.collect { r ->
                 reminder = r
@@ -562,7 +574,7 @@ class PlayerActivity : ComponentActivity() {
     private fun startLive(url: String) {
         stopTimeshift()
         if (url.contains(".m3u8")) { start(url); return }
-        ts = Timeshift(java.io.File(cacheDir, "timeshift"), url)
+        ts = Timeshift(java.io.File(cacheDir, "timeshift/${System.nanoTime()}"), url)
         playTs(0L)
     }
 
@@ -996,7 +1008,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         stopTimeshift()
-        Timeshift.wipe(cacheDir)
+        if (open?.get() === this) open = null
         if (::player.isInitialized) player.release()
     }
 

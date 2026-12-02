@@ -36,6 +36,43 @@ object Omdb {
         return rating
     }
 
+    data class Scores(val imdb: String?, val rottenTomatoes: String?, val metacritic: String?) {
+        val isEmpty get() = imdb == null && rottenTomatoes == null && metacritic == null
+    }
+
+    /** IMDb, Rotten Tomatoes and Metacritic scores by IMDb id (kept for a week). */
+    suspend fun scores(imdbId: String): Scores? {
+        if (!configured) return null
+        val k = "scores|$imdbId"
+        fun decode(v: String) = v.split(';').map { it.ifBlank { null } }.let { Scores(it.getOrNull(0), it.getOrNull(1), it.getOrNull(2)) }
+        sp.getString(k, null)?.let { v ->
+            val at = v.substringAfterLast('|').toLongOrNull() ?: 0L
+            if (System.currentTimeMillis() - at < WEEK) return decode(v.substringBeforeLast('|'))
+        }
+        return gate.withPermit {
+            withContext(Dispatchers.IO) {
+                try {
+                    val url = "https://www.omdbapi.com/".toHttpUrl().newBuilder()
+                        .addQueryParameter("apikey", app.sideline.tv.SidelineApp.prefs.omdbKey.value.trim())
+                        .addQueryParameter("i", imdbId).build()
+                    http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                        if (!r.isSuccessful) return@withContext null
+                        val o = Net.json.parseToJsonElement(r.body?.string().orEmpty()).obj() ?: return@withContext null
+                        if (o.s("Response") == "False") return@withContext null
+                        val list = o["Ratings"].arr()?.mapNotNull { it.obj() }.orEmpty()
+                        fun src(name: String) = list.firstOrNull { it.s("Source")?.contains(name, true) == true }?.s("Value")
+                        val imdb = o.s("imdbRating")?.takeIf { it != "N/A" } ?: src("Internet Movie")?.substringBefore('/')
+                        val rt = src("Rotten")
+                        val mc = o.s("Metascore")?.takeIf { it != "N/A" } ?: src("Metacritic")?.substringBefore('/')
+                        val sc = Scores(imdb, rt, mc)
+                        sp.edit().putString(k, listOf(imdb ?: "", rt ?: "", mc ?: "").joinToString(";") + "|" + System.currentTimeMillis()).apply()
+                        sc
+                    }
+                } catch (e: Exception) { null }
+            }
+        }
+    }
+
     /** IMDb rating for a series or movie title, e.g. "8.4"; "" when IMDb has none. */
     suspend fun rating(title: String, type: String, year: String? = null): String? {
         if (!configured || title.isBlank()) return null

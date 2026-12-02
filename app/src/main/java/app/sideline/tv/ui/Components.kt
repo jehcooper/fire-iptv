@@ -542,3 +542,21 @@ fun ReminderHost() {
         }
     }
 }
+
+/** A phone asking to connect to the phone remote: show the code to type on it. */
+@Composable
+fun PairCodeHost() {
+    val code by app.sideline.tv.data.PhoneRemote.pairCode.collectAsState()
+    val c = code ?: return
+    LaunchedEffect(c) { delay(120_000); app.sideline.tv.data.PhoneRemote.dismissPairing() }
+    TvDialog({ app.sideline.tv.data.PhoneRemote.dismissPairing() }) {
+        Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
+            Column(Modifier.clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("📱 A phone wants to connect", color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Type this code on the phone:", color = C.Muted, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                Text(c, color = C.Accent, fontSize = 64.sp, fontWeight = FontWeight.Bold, letterSpacing = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                Text("Not you? Press Back.", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
