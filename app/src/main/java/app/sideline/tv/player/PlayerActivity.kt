@@ -239,7 +239,7 @@ class PlayerActivity : ComponentActivity() {
                 title = item.title
                 subtitle = item.subtitle
                 start(item.url)
-                val resume = if (item.fromStart) 0L else getSharedPreferences("resume", MODE_PRIVATE).getLong(item.key, 0L)
+                val resume = if (item.fromStart) 0L else getSharedPreferences(app.sideline.tv.data.Profiles.store("resume"), MODE_PRIVATE).getLong(item.key, 0L)
                 if (resume > 60_000) { player.seekTo(resume); flash("Resuming where you left off") }
                 // Details for the pause screen.
                 val mv = item.movie
@@ -704,7 +704,7 @@ class PlayerActivity : ComponentActivity() {
             val pos = player.currentPosition
             val dur = player.duration
             val nearEnd = dur > 0 && pos > dur - 5 * 60_000
-            getSharedPreferences("resume", MODE_PRIVATE).edit().putLong(k, if (nearEnd) 0L else pos).apply()
+            getSharedPreferences(app.sideline.tv.data.Profiles.store("resume"), MODE_PRIVATE).edit().putLong(k, if (nearEnd) 0L else pos).apply()
             // "Continue watching" list.
             val v = vodItem
             if (v != null && dur > 0) {

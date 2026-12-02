@@ -38,7 +38,7 @@ data class ProgressEntry(
 
 /** "Continue watching": newest first; one entry per movie and one per series (its latest episode). */
 class WatchProgress(context: Context) {
-    private val sp = context.getSharedPreferences("progress", Context.MODE_PRIVATE)
+    private val sp = context.getSharedPreferences(Profiles.store("progress"), Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val ser = ListSerializer(ProgressEntry.serializer())
 

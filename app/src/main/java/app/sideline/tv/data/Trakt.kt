@@ -276,6 +276,11 @@ object Trakt {
     /** Show TMDB id → watched episodes as "season:episode". */
     val watchedEps: StateFlow<Map<String, Set<String>>> = _watchedEps
     private val _shows = MutableStateFlow<List<WatchedShow>>(emptyList())
+    /** Shows watched on Trakt, most recent first. */
+    val shows: StateFlow<List<WatchedShow>> = _shows
+    /** Movie TMDB id → when you last watched it (Trakt). */
+    @Volatile var movieTimes: Map<String, Long> = emptyMap()
+        private set
     @Volatile private var hiddenShows: Set<String> = emptySet()
     @Volatile private var watchedAt = 0L
 
@@ -289,8 +294,15 @@ object Trakt {
     }
 
     private suspend fun loadWatched() {
-        call("GET", "/sync/watched/movies").arr()?.mapNotNull { it.obj()?.get("movie").obj()?.get("ids").obj()?.s("tmdb") }
-            ?.let { _watchedMovies.value = it.toSet() }
+        call("GET", "/sync/watched/movies").arr()?.mapNotNull { it.obj() }?.let { list ->
+            val times = HashMap<String, Long>()
+            for (o in list) {
+                val id = o["movie"].obj()?.get("ids").obj()?.s("tmdb") ?: continue
+                times[id] = time(o.s("last_watched_at"))
+            }
+            movieTimes = times
+            _watchedMovies.value = times.keys
+        }
         call("GET", "/sync/watched/shows").arr()?.mapNotNull { it.obj() }?.let { list ->
             val map = HashMap<String, Set<String>>()
             val shows = ArrayList<WatchedShow>()
@@ -336,6 +348,7 @@ object Trakt {
 
     fun rate(isTv: Boolean, tmdbId: String, rating: Int) {
         _ratings.value = _ratings.value + (syncKey(isTv, tmdbId) to rating)
+        scope.launch { delay(4000); ForYou.load(force = true) }
         scope.launch {
             try {
                 call("POST", "/sync/ratings", buildJsonObject {
@@ -509,7 +522,7 @@ object Trakt {
         val index = index() ?: return
         val items = call("GET", "/sync/playback?extended=full&limit=40")?.arr() ?: return
         val ctx = SidelineApp.ctx
-        val resume = ctx.getSharedPreferences("resume", android.content.Context.MODE_PRIVATE)
+        val resume = ctx.getSharedPreferences(Profiles.store("resume"), android.content.Context.MODE_PRIVATE)
         val local = SidelineApp.progress.entries.value.associateBy { it.key }
         val done = SidelineApp.progress.done.value
         val cutoff = System.currentTimeMillis() - 60L * 24 * 3600_000
@@ -624,7 +637,7 @@ object Trakt {
         val list = following(index, 30)
         if (list.isEmpty()) return
         newEpCheckedAt = System.currentTimeMillis()
-        val sp = SidelineApp.ctx.getSharedPreferences("trakt_new_episodes", android.content.Context.MODE_PRIVATE)
+        val sp = SidelineApp.ctx.getSharedPreferences(Profiles.store("trakt_new_episodes"), android.content.Context.MODE_PRIVATE)
         val found = ArrayList<NewEpisode>()
         for ((show, sr) in list) {
             val eps = episodesOf(sr, 60 * 60_000L)
@@ -642,6 +655,18 @@ object Trakt {
         if (found.isNotEmpty()) _newEpisodes.value = (_newEpisodes.value + found).distinctBy { "${it.series.accountId}:${it.episode.id}" }.take(12)
         if (found.isNotEmpty()) computeUpNext()
     }
+
+    /** Trakt's own picks for you (signed in): TMDB ids. */
+    suspend fun recommendations(isTv: Boolean): List<Discover.Title> = try {
+        if (!signedIn) emptyList() else {
+            val key = if (isTv) "show" else "movie"
+            call("GET", "/recommendations/${key}s?limit=60&ignore_collected=false")?.arr()
+                ?.mapNotNull { e -> val o = e.obj(); titleOf(o?.get(key).obj() ?: o, isTv) }.orEmpty()
+        }
+    } catch (e: Exception) { emptyList() }
+
+    /** Makes sure watched/ratings are loaded (for recommendations). */
+    suspend fun ensureLoaded() { if (signedIn && _shows.value.isEmpty() && _watchedMovies.value.isEmpty()) try { loadWatched() } catch (_: Exception) {} }
 
     // ---------------- Public lists (for Discover) ----------------
 

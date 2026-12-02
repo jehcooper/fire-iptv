@@ -9,7 +9,10 @@ import kotlinx.serialization.json.Json
 
 /** Everything the user chooses, stored on the stick. Exposed as StateFlows so screens update live. */
 class Prefs(context: Context) {
-    private val sp = context.getSharedPreferences("sideline", Context.MODE_PRIVATE)
+    /** Shared settings, with each person's own keys kept in their profile's store (see [Profiles]). */
+    private val sp: android.content.SharedPreferences = RoutedPrefs(
+        context.getSharedPreferences("sideline", Context.MODE_PRIVATE),
+        context.getSharedPreferences(Profiles.store("sideline"), Context.MODE_PRIVATE))
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _accounts = MutableStateFlow(loadAccounts())

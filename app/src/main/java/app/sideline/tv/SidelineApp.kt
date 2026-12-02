@@ -17,6 +17,7 @@ class SidelineApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         ctx = applicationContext
+        app.sideline.tv.data.Profiles.init(this)
         Net.cacheDir = filesDir.resolve("xtream")
         prefs = Prefs(this)
         app.sideline.tv.ui.Themes.set(prefs.theme.value)

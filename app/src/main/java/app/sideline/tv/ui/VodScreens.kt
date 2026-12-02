@@ -472,10 +472,11 @@ private fun FeaturedMovies(movies: List<Movie>, onOpen: (Movie) -> Unit) {
     val raw by app.sideline.tv.data.Discover.raw.collectAsState()
     val status by app.sideline.tv.data.Discover.status.collectAsState()
     val series by SidelineApp.repo.series.collectAsState()
-    LaunchedEffect(Unit) { app.sideline.tv.data.Discover.load() }
-    val rows by produceState<List<app.sideline.tv.data.Discover.Row>?>(null, raw, movies, series) {
+    val forYou by app.sideline.tv.data.ForYou.rows.collectAsState()
+    LaunchedEffect(Unit) { app.sideline.tv.data.Discover.load(); app.sideline.tv.data.ForYou.load() }
+    val rows by produceState<List<app.sideline.tv.data.Discover.Row>?>(null, raw, movies, series, forYou) {
         value = withContext(Dispatchers.Default) {
-            val movieLists = raw.filter { (_, titles) -> titles.none { it.isTv } }
+            val movieLists = forYou.filter { (_, t) -> t.none { it.isTv } } + raw.filter { (_, titles) -> titles.none { it.isTv } }
             app.sideline.tv.data.Discover.rows(movieLists, app.sideline.tv.data.Discover.indexFor(movies, series), onlyPlayable = true)
         }
     }
@@ -512,10 +513,11 @@ private fun FeaturedSeries(series: List<Series>, onOpen: (Series) -> Unit) {
     val raw by app.sideline.tv.data.Discover.raw.collectAsState()
     val status by app.sideline.tv.data.Discover.status.collectAsState()
     val movies by SidelineApp.repo.movies.collectAsState()
-    LaunchedEffect(Unit) { app.sideline.tv.data.Discover.load() }
-    val rows by produceState<List<app.sideline.tv.data.Discover.Row>?>(null, raw, movies, series) {
+    val forYou by app.sideline.tv.data.ForYou.rows.collectAsState()
+    LaunchedEffect(Unit) { app.sideline.tv.data.Discover.load(); app.sideline.tv.data.ForYou.load() }
+    val rows by produceState<List<app.sideline.tv.data.Discover.Row>?>(null, raw, movies, series, forYou) {
         value = withContext(Dispatchers.Default) {
-            val tvLists = raw.map { (name, titles) -> name to titles.filter { it.isTv } }.filter { it.second.isNotEmpty() }
+            val tvLists = forYou.filter { (_, t) -> t.all { it.isTv } } + raw.map { (name, titles) -> name to titles.filter { it.isTv } }.filter { it.second.isNotEmpty() }
             app.sideline.tv.data.Discover.rows(tvLists, app.sideline.tv.data.Discover.indexFor(movies, series), onlyPlayable = true)
         }
     }

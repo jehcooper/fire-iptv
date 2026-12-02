@@ -1,6 +1,7 @@
 package app.sideline.tv.data
 
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.json.JsonObject
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,28 @@ object Discover {
     private val tmdbTitles = java.util.concurrent.ConcurrentHashMap<String, Title>()
 
     /** A Trakt title filled in from TMDB (poster, score, overview), looked up once. */
+    private val fillGate = kotlinx.coroutines.sync.Semaphore(6)
+
+    /** One TMDB title by id (poster, score, genres…), looked up once and remembered. */
+    suspend fun titleById(id: String, isTv: Boolean): Title? = fill(Title(id, isTv, "", "", "", null, null, null), emptyMap(), fillGate)
+
+    /** A TMDB results list (search, recommendations, similar…) as titles. */
+    fun parseResults(o: JsonObject?, tv: Boolean): List<Title> =
+        o?.get("results").arr()?.mapNotNull { it.obj() }?.mapNotNull { r ->
+            Title(
+                tmdbId = r.s("id") ?: return@mapNotNull null,
+                isTv = tv || r.s("media_type") == "tv",
+                title = r.s("title") ?: r.s("name") ?: return@mapNotNull null,
+                year = (r.s("release_date") ?: r.s("first_air_date") ?: "").take(4),
+                overview = r.s("overview") ?: "",
+                poster = img(r.s("poster_path"), "w342"),
+                backdrop = img(r.s("backdrop_path"), "w1280"),
+                score = r.s("vote_average")?.toDoubleOrNull(),
+                genreIds = r["genre_ids"].arr()?.mapNotNull { it.s() } ?: emptyList(),
+                popularity = r.s("popularity")?.toDoubleOrNull() ?: 0.0,
+            )
+        }.orEmpty()
+
     private suspend fun fill(t: Title, known: Map<String, Title>, gate: kotlinx.coroutines.sync.Semaphore): Title? {
         val k = (if (t.isTv) "tv:" else "m:") + t.tmdbId
         known[k]?.let { return it }

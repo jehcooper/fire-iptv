@@ -53,7 +53,7 @@ object Play {
     fun movieKey(m: Movie) = "movie:${m.key}"
 
     /** Saved position (ms) for a movie or episode key, 0 if none. */
-    fun resumePosition(ctx: Context, key: String): Long = ctx.getSharedPreferences("resume", Context.MODE_PRIVATE).getLong(key, 0L)
+    fun resumePosition(ctx: Context, key: String): Long = ctx.getSharedPreferences(app.sideline.tv.data.Profiles.store("resume"), Context.MODE_PRIVATE).getLong(key, 0L)
 
     fun episode(ctx: Context, e: Episode, seriesName: String, seriesId: Int = 0, seriesCover: String? = null, fromStart: Boolean = false) {
         val url = SidelineApp.repo.client(e.accountId)?.episodeUrl(e) ?: return

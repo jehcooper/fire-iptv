@@ -288,6 +288,10 @@ fun SettingsScreen() {
                     "your ratings, your watchlist (both ways), where you stopped (carry on from any device), Up Next on Home, " +
                     "and a pop-up when a new episode of a show you follow reaches your library.",
                     color = C.Muted, fontSize = 14.sp)
+                Text("This Trakt account belongs to the profile \"${app.sideline.tv.data.Profiles.current.name}\". Each profile can connect its own. " +
+                    "Other people must first be invited to your Trakt app: developer.trakt.tv/apps → Empire TV → invite their Trakt username " +
+                    "(a test app allows you plus 16 people).",
+                    color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 Text("One-time setup, on a phone or computer: sign in at developer.trakt.tv/apps (connect your GitHub account once when asked), " +
                     "create an app named Empire TV and copy its Client ID here (easiest with \"Set up from phone\"). New Trakt apps have no " +
                     "Client Secret — that's normal; only add one if your app is older and shows one.",
