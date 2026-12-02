@@ -139,6 +139,7 @@ private fun Root() {
         ScorePopupHost()
         ReminderHost()
         NewEpisodeHost()
+        TeamCardHost()
         ChannelMenuHost()
         PagesHost()
         TitleOptionsHost()

@@ -17,6 +17,9 @@ data class StandRow(
     val officialRank: Int = 0,
     /** College: conference record (null for pro leagues). */
     val confW: Int? = null, val confL: Int? = null, val confT: Int = 0,
+    /** Points/goals/runs scored and allowed, streak ("W3"), home/away records, last 10 — when ESPN lists them. */
+    val pf: Int? = null, val pa: Int? = null,
+    val streak: String = "", val homeRec: String = "", val awayRec: String = "", val last10: String = "",
 ) {
     val confRecord: String get() = if (confW == null) "" else "$confW-$confL" + if (confT > 0) "-$confT" else ""
     val confPct: Double get() { val w = confW ?: return 0.0; val l = confL ?: 0; return if (w + l + confT == 0) 0.0 else (w + confT * 0.5) / (w + l + confT) }
@@ -129,6 +132,12 @@ object Standings {
             confW = if (college) conf?.get(1)?.toInt() else null,
             confL = if (college) conf?.get(2)?.toInt() else null,
             confT = if (college) conf?.get(3)?.toIntOrNull() ?: 0 else 0,
+            pf = num("pointsFor", "goalsFor", "runsFor"),
+            pa = num("pointsAgainst", "goalsAgainst", "runsAgainst"),
+            streak = stat("streak")?.let { it.s("displayValue") ?: it.s("summary") } ?: "",
+            homeRec = stat("home", "Home")?.let { it.s("summary") ?: it.s("displayValue") } ?: "",
+            awayRec = stat("road", "away", "Road")?.let { it.s("summary") ?: it.s("displayValue") } ?: "",
+            last10 = stat("lasttengames", "L10", "lastTen")?.let { it.s("summary") ?: it.s("displayValue") } ?: "",
         )
     }
 

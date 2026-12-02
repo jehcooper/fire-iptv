@@ -18,6 +18,7 @@ class SidelineApp : Application(), ImageLoaderFactory {
         super.onCreate()
         ctx = applicationContext
         app.sideline.tv.data.Profiles.init(this)
+        app.sideline.tv.player.Timeshift.wipe(cacheDir)   // saved live TV never outlives the app
         Net.cacheDir = filesDir.resolve("xtream")
         prefs = Prefs(this)
         app.sideline.tv.ui.Themes.set(prefs.theme.value)

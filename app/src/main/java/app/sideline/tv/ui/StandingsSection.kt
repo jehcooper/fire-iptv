@@ -193,7 +193,7 @@ fun FullStandingsDialog(g: StandGroup, favIds: Set<String>, onDismiss: () -> Uni
                 StandHeader(l)
                 LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 8.dp)) {
                     itemsIndexed(g.rows, key = { _, r -> r.teamId }) { i, r ->
-                        FocusCard(onClick = {}, shape = RoundedCornerShape(6.dp), scaleOnFocus = 1f,
+                        FocusCard(onClick = { TeamCard.show(l, r) }, shape = RoundedCornerShape(6.dp), scaleOnFocus = 1f,
                             modifier = if (i == start) Modifier.focusRequester(first) else Modifier) { _ ->
                             Box(Modifier.padding(horizontal = 6.dp)) { StandLine(l, i, r, favIds, full = true) }
                         }

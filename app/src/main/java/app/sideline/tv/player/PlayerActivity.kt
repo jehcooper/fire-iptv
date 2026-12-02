@@ -157,6 +157,27 @@ class PlayerActivity : ComponentActivity() {
     private var steadyJob: Job? = null
     private var epgJob: Job? = null
 
+    // ---- pause & rewind live (saved for 30 minutes) ----
+    private var ts: Timeshift? = null
+    private var tsBaseTime = 0L
+    private var behindMs by mutableLongStateOf(0L)
+    // ---- the game on this channel: stats panel, catch me up ----
+    private var curGame by mutableStateOf<Game?>(null)
+    private var statsOn by mutableStateOf(true)
+    private var catchUpGame by mutableStateOf<Game?>(null)
+    private val caughtUp = HashSet<String>()
+    private var menuDownAt = 0L
+    private var menuLong = false
+    // ---- skip intro/credits, next episode, remote guide ----
+    private var segs: Segments.Info? = null
+    private var skipLabel by mutableStateOf<String?>(null)
+    private var nextLabel by mutableStateOf<String?>(null)
+    private var nextIn by mutableStateOf(10)
+    private var nextEp: Pair<app.sideline.tv.data.Episode, app.sideline.tv.data.Series>? = null
+    private var nextCancelled = false
+    private var keysCard by mutableStateOf<String?>(null)
+    private var frameMatched = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val item = Play.pending
@@ -214,6 +235,7 @@ class PlayerActivity : ComponentActivity() {
             override fun onTracksChanged(tracks: Tracks) {
                 // First time a movie/episode's tracks are known: apply the subtitles-on/off preference.
                 if (!live && !subsInitDone && !tracks.isEmpty) { subsInitDone = true; autoSubtitles() }
+                if (!live && !frameMatched) matchFrameRate(tracks)
             }
             override fun onPlaybackStateChanged(state: Int) {
                 updateAwake()
@@ -241,6 +263,7 @@ class PlayerActivity : ComponentActivity() {
                 start(item.url)
                 val resume = if (item.fromStart) 0L else getSharedPreferences(app.sideline.tv.data.Profiles.store("resume"), MODE_PRIVATE).getLong(item.key, 0L)
                 if (resume > 60_000) { player.seekTo(resume); flash("Resuming where you left off") }
+                loadSegments(item)
                 // Details for the pause screen.
                 val mv = item.movie
                 if (mv != null) lifecycleScope.launch { details = MovieInfoService.get(mv) }
@@ -248,6 +271,15 @@ class PlayerActivity : ComponentActivity() {
                 showInfoBriefly()
             }
             is Play.Item.CatchUp -> { current = item.channel; catchUp = true; title = item.title; start(item.url) }
+        }
+
+        val ui = getSharedPreferences("player_ui", MODE_PRIVATE)
+        statsOn = ui.getBoolean("stats", true)
+        val kind = if (item is Play.Item.Vod) "vod" else "live"
+        if (!ui.getBoolean("keys_$kind", false)) {
+            ui.edit().putBoolean("keys_$kind", true).apply()
+            keysCard = kind
+            lifecycleScope.launch { delay(15_000); keysCard = null }
         }
 
         lifecycleScope.launch {
@@ -301,6 +333,7 @@ class PlayerActivity : ComponentActivity() {
                     app.sideline.tv.ui.ChannelMenuHost()
                     app.sideline.tv.ui.ConfirmHost()
                     if (subsPanel) SubtitlesPanel()
+                    LiveExtras()
                 }
             }
         }
@@ -309,6 +342,7 @@ class PlayerActivity : ComponentActivity() {
     // ---------- playback ----------
 
     private fun start(url: String, subtitle: java.io.File? = null, positionMs: Long = 0L) {
+        stopTimeshift()
         val b = MediaItem.Builder().setUri(url)
         if (url.contains(".m3u8")) b.setMimeType(MimeTypes.APPLICATION_M3U8)
         if (subtitle != null) {
@@ -422,7 +456,7 @@ class PlayerActivity : ComponentActivity() {
         flash("Subtitles on")
     }
 
-    private fun tune(c: Channel, failover: Boolean = false) {
+    private fun tune(c: Channel, failover: Boolean = false, game: Game? = null) {
         val client = repo.client(c.accountId) ?: return
         if (!failover) {
             tried.clear()
@@ -438,7 +472,8 @@ class PlayerActivity : ComponentActivity() {
         subtitle = repo.categoryName(c)
         tried += c.key
         if (!app.sideline.tv.data.isEventChannel(c.baseName)) prefs.pushRecent(c.key)
-        start(client.liveUrl(c))
+        startLive(client.liveUrl(c))
+        detectGame(c, if (failover) curGame else game)
         showInfoBriefly()
         epgJob?.cancel()
         epg = emptyList()
@@ -462,7 +497,7 @@ class PlayerActivity : ComponentActivity() {
                 reconnectJob = lifecycleScope.launch {
                     delay(wait * 1000L)
                     val client = repo.client(c.accountId) ?: return@launch
-                    if (current?.key == c.key) start(client.liveUrl(c))
+                    if (current?.key == c.key) startLive(client.liveUrl(c))
                 }
                 return
             }
@@ -517,16 +552,229 @@ class PlayerActivity : ComponentActivity() {
             details = null
             queue = matches.map { it.channel }
             gamesPanel = false
-            tune(top.channel)
+            tune(top.channel, game = g)
             flash("Switched to ${top.channel.name}")
         }
+    }
+
+    // ---------- pause & rewind live ----------
+
+    private fun startLive(url: String) {
+        stopTimeshift()
+        if (url.contains(".m3u8")) { start(url); return }
+        ts = Timeshift(java.io.File(cacheDir, "timeshift"), url)
+        playTs(0L)
+    }
+
+    private fun playTs(offset: Long) {
+        val t = ts ?: return
+        tsBaseTime = t.timeAt(offset)
+        val src = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(t.factory)
+            .createMediaSource(MediaItem.fromUri("timeshift://live?o=$offset&n=${System.nanoTime()}"))
+        player.setMediaSource(src)
+        player.prepare()
+        player.playWhenReady = true
+        pausedAt = null
+    }
+
+    private fun stopTimeshift() { ts?.stop(); ts = null; behindMs = 0L }
+
+    private fun liveNowPos() = tsBaseTime + player.currentPosition
+
+    private fun seekLive(delta: Long) {
+        val t = ts ?: run { flash("Rewind isn't available on this channel"); return }
+        val now = System.currentTimeMillis()
+        val target = liveNowPos() + delta
+        if (target >= now - 5_000) { playTs(t.offsetAt(now - 3_000)); flash("Back to live"); showInfoBriefly(); return }
+        if (delta < 0 && target < t.oldestTime) flash("That's as far back as it goes right now")
+        playTs(t.offsetAt(maxOf(target, t.oldestTime)))
+        showInfoBriefly()
+    }
+
+    // ---------- the game on this channel ----------
+
+    private fun setStats(on: Boolean) {
+        statsOn = on
+        getSharedPreferences("player_ui", MODE_PRIVATE).edit().putBoolean("stats", on).apply()
+        flash(if (on) "Game stats on · Menu to hide" else "Game stats hidden · Menu to show")
+    }
+
+    private fun underway(g: Game) = g.competitors.any { (it.score.toIntOrNull() ?: 0) > 0 } ||
+        Regex("(2nd|3rd|4th|Q[234]|Half|OT|[5-9]th|Top [2-9]|Bot [1-9]|\\d{2}')").containsMatchIn(g.detail)
+
+    /** Which game this channel is showing (from the game finder), for the stats panel and "Catch me up". */
+    private fun detectGame(c: Channel, known: Game?) {
+        curGame = known
+        catchUpGame = null
+        lifecycleScope.launch {
+            val g = known ?: run {
+                val soon = System.currentTimeMillis() + 3600_000L
+                val games = SidelineApp.scores.board.value.values.flatten().distinctBy { it.id }
+                    .filter { it.isLive || (it.state == "pre" && it.startMillis < soon) }
+                games.firstOrNull { g -> GameMatcher.cached(g.id)?.any { it.channel.key == c.key && it.strong } == true }
+                    ?: games.firstOrNull { g -> GameMatcher.cached(g.id)?.any { it.channel.key == c.key } == true }
+            }
+            if (current?.key != c.key) return@launch
+            curGame = g
+            if (g != null && g.isLive && g.id !in caughtUp && underway(g) && !prefs.spoilerFree.value) {
+                caughtUp += g.id
+                catchUpGame = g
+                delay(15_000)
+                if (catchUpGame?.id == g.id) catchUpGame = null
+            }
+        }
+    }
+
+    @Composable
+    private fun LiveExtras() {
+        val board by SidelineApp.scores.board.collectAsState()
+        val spoilerFree by prefs.spoilerFree.collectAsState()
+        fun fresh(g: Game) = board.values.flatten().firstOrNull { it.id == g.id } ?: g
+        val g = curGame?.let { fresh(it) }
+        if (g != null && statsOn && !spoilerFree && live && !catchUp && !gamesPanel && !channelPanel && catchUpGame == null) StatsPanel(g)
+        catchUpGame?.let { CatchUpCard(fresh(it)) }
+        if (nextLabel == null) skipLabel?.let { SkipPrompt(it) }
+        nextLabel?.let { NextEpisodeCard(it, nextIn) }
+        keysCard?.let { k ->
+            if (k == "vod") KeysCard("Remote buttons · movies & shows", listOf(
+                "OK  /  ⏯" to "Pause and play",
+                "◀  ▶" to "Back 10 seconds · forward 30 seconds",
+                "▲" to "Subtitles",
+                "OK on a prompt" to "Skip intro, recap or credits; play the next episode",
+                "≡" to "Live games & scores",
+                "Back" to "Leave (your place is saved)",
+            )) else KeysCard("Remote buttons · live TV", listOf(
+                "OK" to "Channel list, watch from start, live games",
+                "▲  ▼" to "Change channel",
+                "◀" to "Back to the last channel",
+                "⏯" to "Pause (live TV is saved for 30 minutes)",
+                "⏪  ⏩" to "Back / forward 30 seconds; ⏩ catches up to live",
+                "≡  (game on)" to "Game stats on or off",
+                "Hold ≡" to "Other live games",
+                "Back" to "Leave",
+            ))
+        }
+    }
+
+    // ---------- movies & shows: frame rate, skip, next episode ----------
+
+    /** Switches the TV to the film's frame rate (e.g. 24 fps), when the TV supports it. */
+    private fun matchFrameRate(tracks: Tracks) {
+        if (android.os.Build.VERSION.SDK_INT < 23) return
+        val fmt = tracks.groups.firstOrNull { it.type == MC.TRACK_TYPE_VIDEO }?.getTrackFormat(0) ?: return
+        val fps = fmt.frameRate
+        if (fps <= 1f) return
+        frameMatched = true
+        @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
+        val cur = d.mode
+        fun miss(r: Float): Float { val ratio = r / fps; val k = Math.round(ratio); return if (k < 1) 99f else kotlin.math.abs(ratio - k) / k + (k - 1) * 0.001f }
+        val best = d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+            .minByOrNull { miss(it.refreshRate) } ?: return
+        if (best.modeId == cur.modeId || miss(best.refreshRate) > 0.002f || miss(cur.refreshRate) <= miss(best.refreshRate)) return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+    }
+
+    private fun loadSegments(v: Play.Item.Vod) {
+        lifecycleScope.launch {
+            try {
+                val e = v.episodeObj
+                val sr = e?.let { ep -> repo.series.value.firstOrNull { it.accountId == ep.accountId && it.seriesId == v.seriesId } }
+                val m = v.movie
+                val tmdb = when {
+                    m != null -> app.sideline.tv.data.Trakt.tmdbFor("movie:${m.key}", m.name, m.year, false)
+                    e != null -> app.sideline.tv.data.Trakt.tmdbFor("series:${e.accountId}:${v.seriesId}", sr?.name ?: v.title, sr?.year, true)
+                    else -> null
+                } ?: return@launch
+                segs = if (m != null) Segments.forMovie(tmdb) else e?.let { Segments.forEpisode(tmdb, it.season, it.number) }
+            } catch (_: Exception) {}
+        }
+        val e = v.episodeObj ?: return
+        lifecycleScope.launch {
+            try {
+                val sr = repo.series.value.firstOrNull { it.accountId == e.accountId && it.seriesId == v.seriesId } ?: return@launch
+                val eps = app.sideline.tv.data.Trakt.episodesOf(sr, 6 * 3600_000L)
+                val i = eps.indexOfFirst { it.id == e.id }
+                if (i >= 0) eps.getOrNull(i + 1)?.let { nextEp = it to sr }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun checkSegments() {
+        val pos = player.currentPosition; val dur = player.duration
+        val s = segs
+        skipLabel = when {
+            s?.intro != null && pos >= s.intro.startMs && pos < s.intro.endMs - 1500 -> "Skip intro"
+            s?.recap != null && pos >= s.recap.startMs && pos < s.recap.endMs - 1500 -> "Skip recap"
+            s?.credits != null && nextEp == null && vodItem?.movie != null && dur > 0 && pos >= s.credits.startMs && pos < dur - 3000 -> "Skip credits"
+            else -> null
+        }
+        // Next episode: when the credits start (if known), otherwise in the last 20 seconds.
+        if (nextEp != null && !nextCancelled && nextLabel == null && dur > 60_000 && player.playWhenReady) {
+            val at = s?.credits?.startMs?.takeIf { it in 1 until dur } ?: (dur - 20_000)
+            if (pos in at until dur) startCountdown()
+        }
+    }
+
+    private fun startCountdown() {
+        val (e, _) = nextEp ?: return
+        nextLabel = "S${e.season} E${e.number} · ${e.title}"
+        lifecycleScope.launch {
+            for (sec in 10 downTo 1) { if (nextLabel == null) return@launch; nextIn = sec; delay(1000) }
+            if (nextLabel != null) playNext()
+        }
+    }
+
+    private fun playNext() {
+        val (e, sr) = nextEp ?: return
+        nextLabel = null
+        saveResume()
+        traktScrobble("stop")
+        Play.episode(this, e, sr.name, sr.seriesId, sr.cover)
+        finish()
+    }
+
+    private fun cancelNext() { nextLabel = null; nextCancelled = true; flash("Staying on this episode") }
+
+    private fun doSkip() {
+        val s = segs ?: return
+        when (skipLabel) {
+            "Skip intro" -> s.intro?.let { player.seekTo(it.endMs) }
+            "Skip recap" -> s.recap?.let { player.seekTo(it.endMs) }
+            "Skip credits" -> { saveResume(); traktScrobble("stop"); finish() }
+        }
+        skipLabel = null
     }
 
     // ---------- remote ----------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Menu on a game channel: press = stats on/off, hold = other games.
+        if (event.keyCode == KeyEvent.KEYCODE_MENU && live && !catchUp && curGame != null && !gamesPanel && !channelPanel &&
+            reminder == null && prompt == null) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) { menuDownAt = event.eventTime; menuLong = false }
+                else if (!menuLong && event.eventTime - menuDownAt > 600) { menuLong = true; gamesPanel = true }
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (!menuLong) setStats(!statsOn)
+                menuLong = false
+                return true
+            }
+        }
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val liveMode = live && !catchUp
+        if (keysCard != null) { keysCard = null; return true }
+        if (catchUpGame != null && event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK)) {
+            catchUpGame = null; return true
+        }
+        if (nextLabel != null) when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { playNext(); return true }
+            KeyEvent.KEYCODE_BACK -> { cancelNext(); return true }
+        }
+        if (!live && skipLabel != null && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
+            doSkip(); return true
+        }
         reminder?.let { r ->
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -569,8 +817,8 @@ class PlayerActivity : ComponentActivity() {
                 return true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> { if (liveMode) showInfoBriefly() else seekBy(30_000); return true }
-            KeyEvent.KEYCODE_MEDIA_REWIND -> { if (liveMode) watchFromStart() else seekBy(-10_000); return true }
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (!liveMode) seekBy(30_000); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { if (liveMode) { if (ts != null) seekLive(-30_000) else watchFromStart() } else seekBy(-10_000); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (liveMode) seekLive(30_000) else seekBy(30_000); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                 if (liveMode) channelPanel = true else togglePause()
                 return true
@@ -592,6 +840,20 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         // ---- Live TV ----
+        if (ts != null) {
+            // Live TV is being saved: pause and carry on from the same moment (up to 30 minutes later).
+            if (player.playWhenReady) {
+                player.playWhenReady = false
+                pausedAt = System.currentTimeMillis()
+                showInfo = true
+                flash("Paused. Live TV is being saved — carry on any time in the next 30 minutes.")
+            } else {
+                pausedAt = null
+                player.playWhenReady = true
+                showInfoBriefly()
+            }
+            return
+        }
         if (player.playWhenReady) {
             player.playWhenReady = false
             pausedAt = System.currentTimeMillis()
@@ -733,6 +995,8 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopTimeshift()
+        Timeshift.wipe(cacheDir)
         if (::player.isInitialized) player.release()
     }
 
@@ -744,6 +1008,8 @@ class PlayerActivity : ComponentActivity() {
             while (true) {
                 position = player.currentPosition
                 duration = player.duration.coerceAtLeast(0)
+                behindMs = if (ts != null) (System.currentTimeMillis() - liveNowPos()).coerceAtLeast(0) else 0L
+                if (!live) checkSegments()
                 delay(500)
             }
         }
@@ -763,7 +1029,10 @@ class PlayerActivity : ComponentActivity() {
                         if (live && current?.logo != null) Spacer(Modifier.width(18.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (live && !catchUp) { Pill("LIVE", C.Live, Color.White); Spacer(Modifier.width(10.dp)) }
+                                if (live && !catchUp) {
+                                    if (behindMs > 8_000) Pill("${fmt(behindMs)} BEHIND LIVE", C.Gold) else Pill("LIVE", C.Live, Color.White)
+                                    Spacer(Modifier.width(10.dp))
+                                }
                                 if (catchUp) { Pill("CATCH-UP", C.Gold); Spacer(Modifier.width(10.dp)) }
                                 Text(title, color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
@@ -783,10 +1052,10 @@ class PlayerActivity : ComponentActivity() {
                         if (next != null) Text("Next  ${timeOf(next.start * 1000)}  ${next.title}", color = C.Muted, fontSize = 15.sp, maxLines = 1)
                         Text(
                             buildString {
-                                if (pausedAt != null) append("⏸ PAUSED · Play to resume     ")
-                                append("OK channel list   ▲▼ channels   ◀ previous channel   ⏯ pause")
-                                if (current?.hasArchive == true) append("   ⏪ watch from start")
-                                append("   ≡ games & scores")
+                                if (pausedAt != null) append("⏸ PAUSED · ⏯ to carry on     ")
+                                append("OK channels & options   ▲▼ change channel   ◀ last channel   ⏯ pause")
+                                if (ts != null) append("   ⏪ ⏩ 30 s" + if (behindMs > 8_000) " (⏩ to catch up)" else "")
+                                append(if (curGame != null) "   ≡ stats on/off   hold ≡ other games" else "   ≡ games & scores")
                             },
                             color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp),
                         )
@@ -795,7 +1064,8 @@ class PlayerActivity : ComponentActivity() {
                             ProgressBar(position.toFloat() / duration)
                             Text("${fmt(position)} / ${fmt(duration)}", color = C.Muted, fontSize = 15.sp)
                         }
-                        Text(if (player.playWhenReady) "OK pause   ◀ −10s   ▶ +30s   ▲ subtitles   ≡ games & scores" else "Paused · OK to resume",
+                        Text(if (player.playWhenReady) "OK pause   ◀ −10s   ▶ +30s   ▲ subtitles   ≡ games & scores" + (skipLabel?.let { "   OK on \"$it\"" } ?: "")
+                            else "Paused · OK to resume",
                             color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
                     }
                 }
@@ -950,6 +1220,12 @@ class PlayerActivity : ComponentActivity() {
             Row(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxHeight().width(820.dp).background(panelColor()).padding(start = 28.dp, top = 24.dp, end = 16.dp)) {
                     LazyColumn(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
+                        if (cur?.hasArchive == true) item(key = "act-start") {
+                            app.sideline.tv.ui.CategoryItem("⏮ Watch from start", false, selectOnFocus = false) { channelPanel = false; watchFromStart() }
+                        }
+                        item(key = "act-games") {
+                            app.sideline.tv.ui.CategoryItem("🏟 Live games & scores", false, selectOnFocus = false) { channelPanel = false; gamesPanel = true }
+                        }
                         items(groups, key = { it.first }) { (k, name) ->
                             app.sideline.tv.ui.CategoryItem(name, group == k) { group = k }
                         }

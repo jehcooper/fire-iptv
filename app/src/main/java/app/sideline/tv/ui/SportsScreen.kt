@@ -331,6 +331,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
     val spoilerFree by prefs.spoilerFree.collectAsState()
     val matches = rememberMatches(game)
     var detail by remember(game.id) { mutableStateOf<app.sideline.tv.sports.GameDetail?>(null) }
+    val cast = rememberGamecast(SidelineApp.scores.game(game.id) ?: game)
     LaunchedEffect(game.id) {
         if (game.state == "pre") return@LaunchedEffect
         while (true) {
@@ -385,11 +386,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
             }
         }
         if (!spoilerFree) {
-            if (game.isLive || !game.soccer?.goals.isNullOrEmpty()) item(key = "live") {
-                FocusCard(onClick = {}, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), scaleOnFocus = 1f) { _ ->
-                    Box(Modifier.padding(10.dp)) { LiveDetailsFull(game) }
-                }
-            }
+            gamecastItems(game, cast)
             detail?.let { d ->
                 item(key = "detail") {
                     GameDetailView(d)
@@ -462,7 +459,7 @@ private fun TablesView(leagueId: String, favIds: Set<String>) {
                             StandHeader(l)
                         }
                     } else {
-                        FocusCard(onClick = {}, shape = RoundedCornerShape(6.dp), scaleOnFocus = 1f,
+                        FocusCard(onClick = { TeamCard.show(l, r) }, shape = RoundedCornerShape(6.dp), scaleOnFocus = 1f,
                             modifier = if (idx == target) Modifier.focusRequester(first) else Modifier) { _ ->
                             Box(Modifier.padding(horizontal = 6.dp)) { StandLine(l, i, r, favIds, full = true) }
                         }
@@ -549,6 +546,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
     val matches = rememberMatches(game)
     val first = remember { FocusRequester() }
     var detail by remember(game.id) { mutableStateOf<app.sideline.tv.sports.GameDetail?>(null) }
+    val cast = rememberGamecast(SidelineApp.scores.game(game.id) ?: game)
 
     // Keep the clock, score and game detail fresh while this panel is open.
     LaunchedEffect(game.id) {
@@ -570,11 +568,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
                     item { ScoreHeader(live, spoilerFree, compact = true) }
                     if (!spoilerFree) {
-                        if (live.isLive || !live.soccer?.goals.isNullOrEmpty()) item {
-                            FocusCard(onClick = {}, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), scaleOnFocus = 1f) { _ ->
-                                Box(Modifier.padding(10.dp)) { LiveDetailsFull(live) }
-                            }
-                        }
+                        gamecastItems(live, cast)
                         detail?.let { d -> item { GameDetailView(d) } }
                     }
                 }
@@ -617,7 +611,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
 @Composable
 fun GameDetailView(d: app.sideline.tv.sports.GameDetail) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (d.periodLines.isNotEmpty()) PeriodTable(if (d.shotsLines.isNotEmpty()) "Goals" else "Score", d.periodHeaders, d.periodLines)
+        // Score by period, team stats and leaders are in the Gamecast above; this adds shots and the watchable plays.
         if (d.shotsLines.isNotEmpty()) PeriodTable("Shots on goal", d.periodHeaders, d.shotsLines)
         // One block per period, so ▲▼ can step through them and the list scrolls with you.
         if (d.clips.isNotEmpty()) {
@@ -633,22 +627,6 @@ fun GameDetailView(d: app.sideline.tv.sports.GameDetail) {
             DetailBlock("Penalties · $p") { lines.forEach { Text(it, color = C.Muted, fontSize = 13.sp) } }
         }
         if (d.goalies.isNotEmpty()) DetailBlock("Goalies") { d.goalies.forEach { Text(it, color = C.Text, fontSize = 12.sp) } }
-        if (d.leaders.isNotEmpty()) DetailBlock("Leaders") {
-            d.leaders.forEach { (team, cats) ->
-                Text("$team  " + cats.joinToString("   ") { "${it.first}: ${it.second}" }, color = C.Text, fontSize = 12.sp)
-            }
-        }
-        if (d.teamStats.isNotEmpty()) DetailBlock("Team stats") {
-            val (a, h) = d.periodLines.map { it.first }.let { (it.getOrNull(0) ?: "Away") to (it.getOrNull(1) ?: "Home") }
-            Row { Text("", modifier = Modifier.width(110.dp)); Text(a, color = C.Faint, fontSize = 12.sp, modifier = Modifier.width(80.dp)); Text(h, color = C.Faint, fontSize = 12.sp) }
-            d.teamStats.forEach { (label, x, y) ->
-                Row {
-                    Text(label, color = C.Muted, fontSize = 12.sp, modifier = Modifier.width(110.dp))
-                    Text(x, color = C.Text, fontSize = 12.sp, modifier = Modifier.width(80.dp))
-                    Text(y, color = C.Text, fontSize = 12.sp)
-                }
-            }
-        }
     }
 }
 
