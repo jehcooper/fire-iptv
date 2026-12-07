@@ -148,7 +148,7 @@ fun TitleOptionsHost() {
             opts += Opt(if (r != null) "♥  Your rating: $r/10 (change)" else "♡  Rate on Trakt") { rating = true }
         }
     }
-    if (p != null) opts += Opt("✕  Remove from Continue watching") { SidelineApp.progress.remove(p.key); close() }
+    if (p != null) opts += Opt("✕  Remove from Continue watching") { SidelineApp.progress.dismiss(p.key); close() }
     opts += Opt("ⓘ  Details") {
         close()
         when {

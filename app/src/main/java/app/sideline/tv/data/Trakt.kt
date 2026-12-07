@@ -517,6 +517,44 @@ object Trakt {
 
     // ---------------- Resume anywhere ----------------
 
+    /** Trakt's saved place id for each Continue-watching key (so removing it here removes it there too). */
+    private val playbackIds = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Removes the saved place on Trakt for this title (when you remove it from Continue watching). */
+    fun forgetPlayback(key: String) {
+        if (!signedIn) return
+        scope.launch {
+            try {
+                if (playbackIds.isEmpty()) syncPlaybackIdsOnly()
+                playbackIds.remove(key)?.let { call("DELETE", "/sync/playback/$it") }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private suspend fun syncPlaybackIdsOnly() {
+        val index = index() ?: return
+        val items = call("GET", "/sync/playback?limit=40")?.arr() ?: return
+        for (it in items) idOfPlayback(it.obj() ?: continue, index)
+    }
+
+    /** Remembers which library key a Trakt playback item belongs to; returns that key. */
+    private suspend fun idOfPlayback(o: JsonObject, index: Discover.Index): String? {
+        val pid = o.s("id") ?: return null
+        val key = when (o.s("type")) {
+            "movie" -> titleOf(o["movie"].obj(), false)?.let { t -> index.movie(t)?.let { "movie:${it.key}" } }
+            "episode" -> {
+                val t = titleOf(o["show"].obj(), true) ?: return null
+                val ep = o["episode"].obj() ?: return null
+                val sr = index.series(t) ?: return null
+                val se = ep.i("season"); val n = ep.i("number")
+                episodesOf(sr, 6 * 3600_000L).firstOrNull { it.season == se && it.number == n }?.let { "ep:${it.accountId}:${it.id}" }
+            }
+            else -> null
+        } ?: return null
+        playbackIds[key] = pid
+        return key
+    }
+
     /** Places you paused on Trakt (from any device) become "Continue watching" here when they're newer. */
     private suspend fun syncPlayback() {
         val index = index() ?: return
@@ -528,6 +566,7 @@ object Trakt {
         val cutoff = System.currentTimeMillis() - 60L * 24 * 3600_000
         for (it in items) {
             val o = it.obj() ?: continue
+            try { idOfPlayback(o, index) } catch (_: Exception) {}
             val pct = o.s("progress")?.toDoubleOrNull() ?: continue
             if (pct < 1 || pct > 95) continue
             val paused = time(o.s("paused_at")).takeIf { t -> t > cutoff } ?: continue

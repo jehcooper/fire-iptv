@@ -65,8 +65,27 @@ class WatchProgress(context: Context) {
 
     fun remove(key: String) = save(_entries.value.filter { it.key != key })
 
+    /** Titles you removed from Continue watching (key → when): a sync can't bring back an older place for them. */
+    private fun dismissed(): Map<String, Long> =
+        sp.getStringSet("dismissed", emptySet())!!.mapNotNull { v -> v.substringBeforeLast('|').let { k -> v.substringAfterLast('|').toLongOrNull()?.let { k to it } } }.toMap()
+
+    /** You removed it by hand: gone here, on Trakt, and not restored by later syncs. */
+    fun dismiss(key: String) {
+        val e = _entries.value.firstOrNull { it.key == key }
+        remove(key)
+        val keys = listOfNotNull(key, e?.takeIf { it.kind == "episode" }?.let { "series:${it.accountId}:${it.seriesId}" })
+        val now = System.currentTimeMillis()
+        val set = dismissed().filterKeys { it !in keys }.map { (k, t) -> "$k|$t" }.toMutableSet()
+        keys.forEach { set.add("$it|$now") }
+        sp.edit().putStringSet("dismissed", set).apply()
+        Trakt.forgetPlayback(key)
+    }
+
     /** Adds a place saved on another device (via Trakt), kept in date order; replaces older ones for the same title. */
     fun merge(e: ProgressEntry) {
+        val d = dismissed()
+        val t = maxOf(d[e.key] ?: 0L, if (e.kind == "episode") d["series:${e.accountId}:${e.seriesId}"] ?: 0L else 0L)
+        if (t > 0 && e.updated <= t) return
         val rest = _entries.value.filter { it.key != e.key && !(e.kind == "episode" && it.kind == "episode" && it.seriesId == e.seriesId && it.accountId == e.accountId) }
         save((rest + e).sortedByDescending { it.updated }.take(40))
     }

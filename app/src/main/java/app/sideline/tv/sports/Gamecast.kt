@@ -55,6 +55,28 @@ object GamecastService {
             "faceoffPercent", "hits", "blockedShots", "takeaways", "giveaways", "penaltyMinutes"),
         "baseball" to listOf("hits", "runs", "errors", "homeRuns", "strikeouts", "walks", "leftOnBase", "avg"),
     )
+    /** Stats shown together on one line: (label, count stats, percentage stat). */
+    private val PAIRS: List<Triple<String, List<String>, String?>> = listOf(
+        Triple("Power play", listOf("powerPlayGoals", "powerPlayOpportunities"), "powerPlayPct"),
+        Triple("Faceoffs won", listOf("faceoffsWon"), "faceoffPercent"),
+        Triple("Field goals", listOf("fieldGoalsMade-fieldGoalsAttempted"), "fieldGoalPct"),
+        Triple("3-pointers", listOf("threePointFieldGoalsMade-threePointFieldGoalsAttempted"), "threePointFieldGoalPct"),
+        Triple("Free throws", listOf("freeThrowsMade-freeThrowsAttempted"), "freeThrowPct"),
+        Triple("Passes completed", listOf("accuratePasses", "totalPasses"), "passPct"),
+        Triple("Shots on target", listOf("shotsOnTarget", "totalShots"), null),
+        Triple("Crosses completed", listOf("accurateCrosses", "totalCrosses"), "crossPct"),
+        Triple("Long balls completed", listOf("accurateLongBalls", "totalLongBalls"), "longballPct"),
+        Triple("Tackles won", listOf("effectiveTackles", "totalTackles"), "tacklePct"),
+    )
+
+    /** "56.1" / "0.561" / "56.1%" → ("56.1%", 56.1). */
+    private fun pctText(v: String): Pair<String, Double>? {
+        var d = v.trim().removeSuffix("%").toDoubleOrNull() ?: return null
+        if (d > 0 && d <= 1.0 && v.contains('.') && v.trim().length >= 4 && v.startsWith("0.")) d *= 100
+        val t = if (d == Math.floor(d)) "%.0f%%".format(d) else "%.1f%%".format(d)
+        return t to d
+    }
+
     private val SKIP = setOf("streak", "record", "teamTurnovers", "totalTurnovers")
 
     private fun sportOf(path: String) = path.substringBefore('/')
@@ -121,10 +143,34 @@ object GamecastService {
         val stats = if (teams.size == 2) {
             val a = statsOf(teams[0]); val b = statsOf(teams[1])
             val order = (PREFERRED[sport].orEmpty() + a.keys).distinct().filter { it in a && it in b && it !in SKIP }
-            order.take(12).map { k ->
+            // Related numbers share one line: "0 of 3 · 0%" (power play), "32 · 56%" (faceoffs), "38-85 · 45%" (field goals)…
+            val used = HashSet<String>()
+            val rows = ArrayList<Gamecast.StatRow>()
+            for (k in order) {
+                if (k in used) continue
+                val pair = PAIRS.firstOrNull { (_, counts, pct) -> k == pct || k in counts }
+                if (pair != null) {
+                    val (label, counts, pct) = pair
+                    val have = counts.filter { it in a && it in b }
+                    if (have.isNotEmpty() || (pct != null && pct in a && pct in b)) {
+                        used += have; pct?.let { used += it }
+                        fun side(m: Map<String, Pair<String, String>>): Pair<String, Double?> {
+                            val cs = have.map { m.getValue(it).second }
+                            val countText = if (cs.size == 2) "${cs[0]} of ${cs[1]}" else cs.firstOrNull() ?: ""
+                            val p = pct?.let { m[it]?.second }?.let { pctText(it) }
+                            val text = listOf(countText, p?.first ?: "").filter { it.isNotBlank() }.joinToString(" · ")
+                            return text to (p?.second ?: num(cs.firstOrNull()))
+                        }
+                        val (at, an) = side(a); val (bt, bn) = side(b)
+                        rows += Gamecast.StatRow(label, at, bt, an, bn)
+                        continue
+                    }
+                }
+                used += k
                 val (label, av) = a.getValue(k); val bv = b.getValue(k).second
-                Gamecast.StatRow(prettyLabel(label), av, bv, num(av), num(bv))
+                rows += Gamecast.StatRow(prettyLabel(label), av, bv, num(av), num(bv))
             }
+            rows.take(14)
         } else emptyList()
 
         // Leaders: top player per category, first three categories.

@@ -54,6 +54,10 @@ class TrailerActivity : Activity() {
     private var index = 0
     private var page: String? = null
     private var paused = false
+    /** Watchdog: a video that hasn't started after a few seconds is nudged, then reloaded, then skipped. */
+    private var started = false
+    private var retried = false
+    private val watchdog = Runnable { checkStarted() }
     private val ticker = object : Runnable {
         override fun run() {
             if (page == null) web.evaluateJavascript("status()") { v -> updateStatus(v) }
@@ -119,8 +123,14 @@ class TrailerActivity : Activity() {
         web.post(ticker)
     }
 
-    private fun play(i: Int) {
-        index = (i + keys.size) % keys.size
+    private fun play(i: Int, retry: Boolean = false) {
+        val newIndex = (i + keys.size) % keys.size
+        if (!retry || newIndex != index) retried = false
+        index = newIndex
+        started = false
+        kicks = 0
+        web.removeCallbacks(watchdog)
+        web.postDelayed(watchdog, 6_000)
         val title = intent.getStringExtra("title") ?: ""
         titleView.text = (names.getOrNull(index) ?: title) + if (keys.size > 1) "   (${index + 1}/${keys.size})" else ""
         timeView.text = "0:00 / " + (lengths.getOrNull(index)?.takeIf { it.isNotBlank() } ?: "…")
@@ -145,6 +155,8 @@ class TrailerActivity : Activity() {
             }
             function toggle(){if(!player)return;var s=player.getPlayerState();if(s==1)player.pauseVideo();else player.playVideo()}
             function seek(d){if(player)player.seekTo(Math.max(0,player.getCurrentTime()+d),true)}
+            // Some videos sit "ready" without starting: start muted (always allowed), then turn the sound on.
+            function kick(){if(!player)return;try{player.mute();player.playVideo();setTimeout(function(){try{player.unMute();player.setVolume(100)}catch(x){}},1500)}catch(x){}}
             function status(){try{return JSON.stringify({t:player.getCurrentTime(),d:player.getDuration(),s:player.getPlayerState(),q:player.getPlaybackQuality()})}catch(x){return '{}'}}
             </script></body></html>
         """.trimIndent()
@@ -169,9 +181,22 @@ class TrailerActivity : Activity() {
                 timeView.text = "${fmt(t)} / ${fmt(d)}" + quality + if (st == 2) "  ·  Paused" else ""
                 progress.progress = ((t / d) * 1000).toInt()
             }
+            if (st == 1 || t > 0.5) started = true
             val nowPaused = st == 2
             if (nowPaused != paused) { paused = nowPaused; showBar(sticky = paused) }
         } catch (_: Exception) {}
+    }
+
+    private var kicks = 0
+
+    private fun checkStarted() {
+        if (started || page != null || isFinishing) return
+        when {
+            kicks < 1 -> { kicks++; web.evaluateJavascript("kick()", null); web.postDelayed(watchdog, 5_000) }
+            !retried -> { retried = true; kicks = 0; Toast.makeText(this, "The video didn't start — trying again…", Toast.LENGTH_SHORT).show(); play(index, retry = true) }
+            index < keys.size - 1 -> { kicks = 0; Toast.makeText(this, "That video won't start here — playing the next one.", Toast.LENGTH_LONG).show(); play(index + 1) }
+            else -> { Toast.makeText(this, "YouTube won't start this video inside the app right now.", Toast.LENGTH_LONG).show(); finish() }
+        }
     }
 
     private val hideBar = Runnable { if (!paused) bar.visibility = View.GONE }
@@ -210,7 +235,7 @@ class TrailerActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (::web.isInitialized) { web.removeCallbacks(ticker); web.loadUrl("about:blank"); web.destroy() }
+        if (::web.isInitialized) { web.removeCallbacks(ticker); web.removeCallbacks(watchdog); web.loadUrl("about:blank"); web.destroy() }
         super.onDestroy()
     }
 }

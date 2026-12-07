@@ -67,6 +67,7 @@ private const val CONTINUE = "__continue"
 private const val FEATURED = "__featured"
 private const val WATCHLIST = "__watchlist"
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun <T> VodBrowser(
     kind: String,
@@ -87,7 +88,15 @@ private fun <T> VodBrowser(
     val ctx = LocalContext.current
     val prefs = SidelineApp.prefs
     val hidden by prefs.hiddenCats.collectAsState()
-    var selected by rememberSaveable { mutableStateOf(if (featured != null) FEATURED else if (continueItems.isNotEmpty()) CONTINUE else ALL) }
+    // Opens on your Watchlist each time (Featured if your watchlist is empty).
+    var selected by remember {
+        mutableStateOf(when {
+            prefs.watchlist.value.any { it.startsWith("$kind:") } -> WATCHLIST
+            featured != null -> FEATURED
+            continueItems.isNotEmpty() -> CONTINUE
+            else -> ALL
+        })
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     val searchBar = remember { FocusRequester() }
@@ -112,7 +121,9 @@ private fun <T> VodBrowser(
         if (selected == FIND) delay(250)
         value = withContext(Dispatchers.Default) {
             val list = when (selected) {
-                ALL -> visibleAll.takeLast(300).reversed()
+                // Newest first: by the date your provider added it, when it gives one.
+                ALL -> if (visibleAll.any { addedOf(it) > 0 }) visibleAll.sortedByDescending { addedOf(it) }.take(300)
+                       else visibleAll.takeLast(300).reversed()
                 EVERYTHING -> if (sortId == "provider") visibleAll.sortedBy { sortName(nameOf(it)) } else visibleAll
                 FIND -> if (query.length < 2) emptyList() else visibleAll.asSequence().filter { nameOf(it).contains(query, ignoreCase = true) }.take(300).toList()
                 CONTINUE, FEATURED -> emptyList()
@@ -129,10 +140,17 @@ private fun <T> VodBrowser(
         onSearch = { query = it; selected = FIND; searching = false }, onDismiss = { searching = false })
 
     Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 32.dp, top = 8.dp)) {
-        LazyColumn(Modifier.width(232.dp), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
-            if (featured != null) item { CategoryItem("Featured", selected == FEATURED) { selected = FEATURED } }
+        // Coming in from the left menu, the cursor lands on the open section (your Watchlist).
+        val entryReq = remember { FocusRequester() }
+        val entryKey = remember { selected }
+        LazyColumn(Modifier.width(232.dp).focusProperties {
+            enter = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Right && entryKey in setOf(WATCHLIST, FEATURED)) entryReq else FocusRequester.Default }
+        }, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
+            if (featured != null) item { CategoryItem("Featured", selected == FEATURED,
+                modifier = if (entryKey == FEATURED) Modifier.focusRequester(entryReq) else Modifier) { selected = FEATURED } }
             if (continueItems.isNotEmpty()) item { CategoryItem("Continue watching  (${continueItems.size})", selected == CONTINUE) { selected = CONTINUE } }
-            item { CategoryItem("Watchlist  ($watchCount)", selected == WATCHLIST) { selected = WATCHLIST } }
+            item { CategoryItem("Watchlist  ($watchCount)", selected == WATCHLIST,
+                modifier = if (entryKey == WATCHLIST) Modifier.focusRequester(entryReq) else Modifier) { selected = WATCHLIST } }
             item {
                 // OK always opens the search window (with the last search filled in);
                 // ▶ goes straight to the search bar on the right.

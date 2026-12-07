@@ -76,7 +76,10 @@ fun GamecastView(g: Game, compact: Boolean = false, modifier: Modifier = Modifie
 fun androidx.compose.foundation.lazy.LazyListScope.gamecastItems(g: Game, cast: Gamecast?) {
     item(key = "gc-top") { GcBlock { GcTop(g, cast, compact = false, scoreboard = false) } }
     if (cast == null) return
-    if (cast.stats.isNotEmpty()) item(key = "gc-stats") { GcBlock { GcStats(g, cast, 12) } }
+    // Team stats in small blocks, so ▼ steps through every line (one tall block can't scroll on a TV).
+    cast.stats.chunked(4).forEachIndexed { i, part ->
+        item(key = "gc-stats-$i") { GcBlock { GcStats(g, cast.copy(stats = part), 4, header = i == 0) } }
+    }
     if (cast.leaders.isNotEmpty()) item(key = "gc-leaders") { GcBlock { GcLeaders(cast) } }
     if (cast.timeline.isNotEmpty()) cast.timeline.chunked(8).forEachIndexed { i, part ->
         item(key = "gc-tl-$i") { GcBlock { GcTimeline(g, cast.copy(timeline = part), 8, label = i == 0) } }
@@ -138,11 +141,11 @@ private fun GcTop(g: Game, cast: Gamecast?, compact: Boolean, scoreboard: Boolea
 }
 
 @Composable
-private fun GcStats(g: Game, cast: Gamecast, max: Int) {
+private fun GcStats(g: Game, cast: Gamecast, max: Int, header: Boolean = true) {
     if (cast.stats.isEmpty()) return
     val (aCol, hCol) = colors(g)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel("Team stats")
+        if (header) SectionLabel("Team stats")
         Row(Modifier.fillMaxWidth()) {
             Text(g.away?.abbr ?: "", color = aCol, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text(g.home?.abbr ?: "", color = hCol, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
@@ -244,9 +247,9 @@ private fun WinProbability(a: String, h: String, ap: Double, hp: Double, aCol: C
 private fun StatBar(s: Gamecast.StatRow, aCol: Color, hCol: Color) {
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(s.away, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(70.dp))
+            Text(s.away, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.width(120.dp))
             Text(s.label, color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(s.home, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.width(70.dp))
+            Text(s.home, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(120.dp))
         }
         val a = s.a ?: 0.0; val b = s.b ?: 0.0
         if (a + b > 0) Row(Modifier.fillMaxWidth().padding(top = 3.dp).height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {

@@ -76,6 +76,7 @@ fun CategoryItem(
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun LiveScreen() {
     val ctx = LocalContext.current
@@ -166,7 +167,11 @@ fun LiveScreen() {
     if (searching) SearchDialog(query, "Search channels and programmes", onSearch = { query = it; selected = SEARCH; searching = false }, onDismiss = { searching = false })
 
     Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 4.dp)) {
-        LazyColumn(Modifier.width(270.dp), verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
+        // Coming in from the left menu, the cursor lands on Favourites.
+        val favReq = remember { FocusRequester() }
+        LazyColumn(Modifier.width(270.dp).focusProperties {
+            enter = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Right && favs.isNotEmpty()) favReq else FocusRequester.Default }
+        }, verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
             item { CategoryItem("TV guide view", false, selectOnFocus = false) { guide = true } }
             item {
                 // OK always opens the search window (with the last search filled in);
@@ -177,7 +182,7 @@ fun LiveScreen() {
                     searching = true
                 }
             }
-            item { CategoryItem("Favourites (${favs.size})", selected == FAV) { selected = FAV } }
+            item { CategoryItem("Favourites (${favs.size})", selected == FAV, modifier = Modifier.focusRequester(favReq)) { selected = FAV } }
             item { CategoryItem("Recent (${recent.size})", selected == RECENT) { selected = RECENT } }
             items(cats, key = { "${it.accountId}:${it.id}" }) { c ->
                 CategoryItem(catLabel(c), selected == "${c.accountId}:${c.id}", onMenu = {
