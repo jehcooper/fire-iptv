@@ -201,6 +201,7 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         // Big enough buffer to hold about 5 minutes of a paused live channel (capped at 160 MB of memory).
+        // Kept as-is: it's the fallback for pausing when the 30-minute saved copy isn't running.
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 330_000, 2_500, 5_000)
             .setTargetBufferBytes(160 * 1024 * 1024)
@@ -760,6 +761,7 @@ class PlayerActivity : ComponentActivity() {
     // ---------- remote ----------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!::player.isInitialized) return super.dispatchKeyEvent(event)
         // Menu on a game channel: press = stats on/off, hold = other games.
         if (event.keyCode == KeyEvent.KEYCODE_MENU && live && !catchUp && curGame != null && !gamesPanel && !channelPanel &&
             reminder == null && prompt == null) {
@@ -1012,6 +1014,8 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
         if (!::player.isInitialized || isFinishing) return
         if (live && !catchUp && current != null) {
+            // Cancel the stall / reconnect timers too, or they'd restart the stream while the app is in the background.
+            stallJob?.cancel(); reconnectJob?.cancel(); steadyJob?.cancel()
             stopTimeshift()
             player.stop()
             releasedLive = true
@@ -1022,7 +1026,8 @@ class PlayerActivity : ComponentActivity() {
         super.onStart()
         if (releasedLive) {
             releasedLive = false
-            current?.let { tune(it, failover = true) }
+            pausedAt = null
+            current?.let { tune(it, game = curGame) }
         }
     }
 
