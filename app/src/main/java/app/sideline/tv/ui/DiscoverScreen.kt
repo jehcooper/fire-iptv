@@ -122,11 +122,11 @@ fun DiscoverScreen(goTo: (Tab) -> Unit) {
                 },
             )
         }
-        items(readyRows, key = { it.title }) { row ->
+        items((readyRows).distinctBy { it.title }, key = { it.title }) { row ->
             Column(Modifier.padding(start = 48.dp)) {
                 SectionTitle(row.title)
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 48.dp, bottom = 12.dp)) {
-                    items(row.items, key = { it.t.tmdbId + it.t.isTv }) { i ->
+                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 48.dp, bottom = 12.dp)) {
+                    items((row.items).distinctBy { it.t.tmdbId + it.t.isTv }, key = { it.t.tmdbId + it.t.isTv }) { i ->
                         PosterCard(
                             i.t.title, i.movie?.poster?.takeIf { i.t.poster == null } ?: i.t.poster,
                             onClick = { open(i) },

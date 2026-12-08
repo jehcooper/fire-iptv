@@ -27,7 +27,7 @@ import kotlin.math.max
  * Rows: "Top picks for <name>", "Because you watched …", "Because you rated … 9/10".
  */
 object ForYou {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.sideline.tv.data.CrashLog.handler)
     private val _rows = MutableStateFlow<List<Pair<String, List<Discover.Title>>>>(emptyList())
     /** Rows (movies and series mixed; each title says which it is), best first. */
     val rows: StateFlow<List<Pair<String, List<Discover.Title>>>> = _rows

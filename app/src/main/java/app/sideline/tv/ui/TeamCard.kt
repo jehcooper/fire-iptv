@@ -71,7 +71,7 @@ private fun TeamCardDialog(l: League, r: StandRow, onDismiss: () -> Unit) {
                         contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 24.dp)) {
                         item { TcLabel("Last 5 results") }
                         if (inf.last.isEmpty()) item { Text(inf.error ?: "No results yet this season.", color = C.Faint, fontSize = 13.sp) }
-                        items(inf.last, key = { "l" + it.id }) { g ->
+                        items((inf.last).distinctBy { "l" + it.id }, key = { "l" + it.id }) { g ->
                             val me = g.competitors.firstOrNull { it.id == r.teamId }
                             val opp = g.competitors.firstOrNull { it.id != r.teamId }
                             val ms = me?.score?.toDoubleOrNull(); val os = opp?.score?.toDoubleOrNull()
@@ -87,7 +87,7 @@ private fun TeamCardDialog(l: League, r: StandRow, onDismiss: () -> Unit) {
                         }
                         item { Spacer(Modifier.height(6.dp)); TcLabel("Next games") }
                         if (inf.next.isEmpty()) item { Text("No upcoming games scheduled.", color = C.Faint, fontSize = 13.sp) }
-                        items(inf.next, key = { "n" + it.id }) { g ->
+                        items((inf.next).distinctBy { "n" + it.id }, key = { "n" + it.id }) { g ->
                             val opp = g.competitors.firstOrNull { it.id != r.teamId }
                             val me = g.competitors.firstOrNull { it.id == r.teamId }
                             val on = g.id in followed

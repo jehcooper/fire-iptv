@@ -61,10 +61,11 @@ fun rememberGamecast(g: Game): Gamecast? {
 @Composable
 fun GamecastView(g: Game, compact: Boolean = false, modifier: Modifier = Modifier) {
     val cast = rememberGamecast(g)
+    val ranks = rememberTeamRanks(g)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp)) {
         GcTop(g, cast, compact, scoreboard = true)
         if (cast != null) {
-            GcStats(g, cast, if (compact) 6 else 12)
+            GcStats(g, cast, if (compact) 6 else 12, ranks = ranks)
             if (!compact) GcLeaders(cast)
             GcTimeline(g, cast, if (compact) 4 else 30)
             GcFooter(cast)
@@ -72,13 +73,39 @@ fun GamecastView(g: Game, compact: Boolean = false, modifier: Modifier = Modifie
     }
 }
 
+/** Each team's league rank per stat (pro leagues and soccer), loaded in the background. */
+@Composable
+fun rememberTeamRanks(g: Game): Pair<app.sideline.tv.sports.TeamRanks.Ranks, app.sideline.tv.sports.TeamRanks.Ranks>? {
+    val r by produceState<Pair<app.sideline.tv.sports.TeamRanks.Ranks, app.sideline.tv.sports.TeamRanks.Ranks>?>(null, g.id) {
+        value = try { app.sideline.tv.sports.TeamRanks.forGame(g) } catch (e: Exception) { null }
+    }
+    return r
+}
+
+/** Whether the top block (line score, field, diamond, possession, win probability) has anything to show. */
+private fun topHasContent(g: Game, cast: Gamecast?): Boolean {
+    if (cast == null) return true
+    val sport = sportOf(g)
+    return (cast.headers.isNotEmpty() && cast.lines.size == 2) ||
+        (sport == "football" && g.situation != null) ||
+        (cast.baseball != null && g.isLive) ||
+        (sport == "soccer" && g.soccer?.possAway != null && g.soccer.possHome != null) ||
+        (g.isLive && !cast.lastPlay.isNullOrBlank() && sport != "football") ||
+        (cast.homeWinPct != null && !g.isFinal) ||
+        (cast.headers.isEmpty() && cast.stats.isEmpty() && cast.timeline.isEmpty())
+}
+
 /** The Gamecast as separate selectable blocks for a scrolling list (game details). */
-fun androidx.compose.foundation.lazy.LazyListScope.gamecastItems(g: Game, cast: Gamecast?) {
-    item(key = "gc-top") { GcBlock { GcTop(g, cast, compact = false, scoreboard = false) } }
+fun androidx.compose.foundation.lazy.LazyListScope.gamecastItems(
+    g: Game, cast: Gamecast?,
+    ranks: Pair<app.sideline.tv.sports.TeamRanks.Ranks, app.sideline.tv.sports.TeamRanks.Ranks>? = null,
+) {
+    // Before a game there's no line score or live picture: no empty box.
+    if (topHasContent(g, cast)) item(key = "gc-top") { GcBlock { GcTop(g, cast, compact = false, scoreboard = false) } }
     if (cast == null) return
     // Team stats in small blocks, so ▼ steps through every line (one tall block can't scroll on a TV).
     cast.stats.chunked(4).forEachIndexed { i, part ->
-        item(key = "gc-stats-$i") { GcBlock { GcStats(g, cast.copy(stats = part), 4, header = i == 0) } }
+        item(key = "gc-stats-$i") { GcBlock { GcStats(g, cast.copy(stats = part), 4, header = i == 0, ranks = ranks) } }
     }
     if (cast.leaders.isNotEmpty()) item(key = "gc-leaders") { GcBlock { GcLeaders(cast) } }
     if (cast.timeline.isNotEmpty()) cast.timeline.chunked(8).forEachIndexed { i, part ->
@@ -141,16 +168,23 @@ private fun GcTop(g: Game, cast: Gamecast?, compact: Boolean, scoreboard: Boolea
 }
 
 @Composable
-private fun GcStats(g: Game, cast: Gamecast, max: Int, header: Boolean = true) {
+private fun GcStats(
+    g: Game, cast: Gamecast, max: Int, header: Boolean = true,
+    ranks: Pair<app.sideline.tv.sports.TeamRanks.Ranks, app.sideline.tv.sports.TeamRanks.Ranks>? = null,
+) {
     if (cast.stats.isEmpty()) return
     val (aCol, hCol) = colors(g)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (header) SectionLabel("Team stats")
+        val pre = g.state == "pre"
+        if (header) SectionLabel(if (pre) "Season stats" + (if (ranks != null) " · league rank" else "") else "Team stats" + (if (ranks != null) " · season rank" else ""))
         Row(Modifier.fillMaxWidth()) {
             Text(g.away?.abbr ?: "", color = aCol, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text(g.home?.abbr ?: "", color = hCol, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
-        cast.stats.take(max).forEach { StatBar(it, aCol, hCol) }
+        cast.stats.take(max).forEach { s ->
+            StatBar(s, aCol, hCol,
+                app.sideline.tv.sports.TeamRanks.rankOf(ranks?.first, s.keys), app.sideline.tv.sports.TeamRanks.rankOf(ranks?.second, s.keys), pre)
+        }
     }
 }
 
@@ -244,12 +278,19 @@ private fun WinProbability(a: String, h: String, ap: Double, hp: Double, aCol: C
 
 /** One stat: away value · label · home value, with a split bar (bigger share = more). */
 @Composable
-private fun StatBar(s: Gamecast.StatRow, aCol: Color, hCol: Color) {
+private fun StatBar(s: Gamecast.StatRow, aCol: Color, hCol: Color, rankA: Int? = null, rankB: Int? = null, pre: Boolean = true) {
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(s.away, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.width(120.dp))
             Text(s.label, color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(s.home, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(120.dp))
+        }
+        // League rank under each team's number (season rank; "1st" = best in the league).
+        if (rankA != null || rankB != null) Row(Modifier.fillMaxWidth()) {
+            Text(rankA?.let { (if (pre) "" else "season ") + ordinal(it) } ?: "", color = if ((rankA ?: 99) <= 5) C.Accent else C.Faint,
+                fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(rankB?.let { (if (pre) "" else "season ") + ordinal(it) } ?: "", color = if ((rankB ?: 99) <= 5) C.Accent else C.Faint,
+                fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
         val a = s.a ?: 0.0; val b = s.b ?: 0.0
         if (a + b > 0) Row(Modifier.fillMaxWidth().padding(top = 3.dp).height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -306,3 +347,5 @@ private fun DiamondView(d: Gamecast.Diamond) {
         }
     }
 }
+
+private fun ordinal(n: Int) = n.toString() + when { n % 100 in 11..13 -> "th"; n % 10 == 1 -> "st"; n % 10 == 2 -> "nd"; n % 10 == 3 -> "rd"; else -> "th" }

@@ -90,7 +90,7 @@ fun ProfilesDialog(onDismiss: () -> Unit) {
                 Text("Who's watching?", color = C.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(28.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(28.dp), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)) {
-                    items(list, key = { it.id }) { p ->
+                    items((list).distinctBy { it.id }, key = { it.id }) { p ->
                         val isCur = p.id == Profiles.currentId
                         var f by remember { mutableStateOf(false) }
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(140.dp)) {

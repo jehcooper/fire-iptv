@@ -1,5 +1,7 @@
 package app.sideline.tv.ui
 
+import kotlinx.coroutines.launch
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -119,6 +121,10 @@ private fun Root() {
                 Box(Modifier.weight(1f)) { LoadingStrip() }
                 if (loading) CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(12.dp))
+                // Build number, always visible next to the clock.
+                Text("Build $build", color = C.Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.background(C.Surface2.copy(alpha = 0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                Spacer(Modifier.width(12.dp))
                 Clock()
             }
             Box(Modifier.fillMaxSize()) {
@@ -156,6 +162,8 @@ private fun Root() {
 @Composable
 private fun Sidebar(tab: Tab, onSelect: (Tab) -> Unit, build: Int) {
     var expanded by androidx.compose.runtime.remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val width by androidx.compose.animation.core.animateDpAsState(if (expanded) 232.dp else 76.dp, label = "sidebar")
     val requesters = androidx.compose.runtime.remember { Tab.entries.associateWith { FocusRequester() } }
     Box(
@@ -180,7 +188,17 @@ private fun Sidebar(tab: Tab, onSelect: (Tab) -> Unit, build: Int) {
                 )
             }
             Spacer(Modifier.height(6.dp))
-            Tab.entries.forEach { t -> SideItem(t, t == tab, expanded, requesters.getValue(t)) { onSelect(t) } }
+            // OK opens the section and moves into it, which closes the menu.
+            Tab.entries.forEach { t ->
+                SideItem(t, t == tab, expanded, requesters.getValue(t)) {
+                    onSelect(t)
+                    scope.launch {
+                        kotlinx.coroutines.delay(180)   // let the new section appear first
+                        if (!focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right))
+                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next)
+                    }
+                }
+            }
             Spacer(Modifier.weight(1f))
             ProfileItem(expanded)
             Text(if (expanded) "Empire TV · build $build" else "b$build", color = C.Faint, fontSize = 12.sp, maxLines = 1,

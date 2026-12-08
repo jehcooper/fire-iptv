@@ -79,8 +79,8 @@ object TmdbApi {
             val crew = if (isTv) o["created_by"].arr()?.mapNotNull { it.obj()?.s("name") }?.takeIf { it.isNotEmpty() }?.let { "Created by " + it.joinToString(", ") } ?: ""
                 else crewJson.filter { it.s("job") == "Director" }.mapNotNull { it.s("name") }.takeIf { it.isNotEmpty() }?.let { "Directed by " + it.joinToString(", ") } ?: ""
             val videos = o["videos"].obj()?.get("results").arr()?.mapNotNull { it.obj() }
-                ?.filter { it.s("site") == "YouTube" && it.s("key") != null }
-                ?.map { Video(it.s("key")!!, it.s("name") ?: "Trailer", it.s("type") ?: "", it.s("official") == "true") }
+                ?.filter { it.s("site") == "YouTube" }
+                ?.mapNotNull { v -> v.s("key")?.let { Video(it, v.s("name") ?: "Trailer", v.s("type") ?: "", v.s("official") == "true") } }
                 ?.sortedWith(compareBy({ it.type != "Trailer" }, { !it.official }, { it.type != "Teaser" })) ?: emptyList()
             val recs = o["recommendations"].obj()?.get("results").arr()?.mapNotNull { it.obj()?.let { j -> title(j, isTv) } } ?: emptyList()
             val sim = o["similar"].obj()?.get("results").arr()?.mapNotNull { it.obj()?.let { j -> title(j, isTv) } } ?: emptyList()

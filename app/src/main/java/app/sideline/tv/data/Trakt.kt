@@ -37,7 +37,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 object Trakt {
     private const val API = "https://api.trakt.tv"
     private val AUTH_HOSTS = listOf("https://api.trakt.tv", "https://auth.trakt.tv")
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.sideline.tv.data.CrashLog.handler)
     private val JSON = "application/json".toMediaType()
     private val prefs get() = SidelineApp.prefs
     private val repo get() = SidelineApp.repo

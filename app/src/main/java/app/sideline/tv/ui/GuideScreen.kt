@@ -106,7 +106,7 @@ fun ProgramGuide(channels: List<Channel>) {
                     }
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
-                    items(channels, key = { it.key }) { c ->
+                    items((channels).distinctBy { it.key }, key = { it.key }) { c ->
                         GuideRow(c, windowStart, windowLen, chanW, gridW, perSec, tick,
                             onFocus = { focused = c to it },
                             onPick = { item -> pickProgramme(ctx, c, item, channels) })

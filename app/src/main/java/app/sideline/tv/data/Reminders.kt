@@ -27,7 +27,7 @@ class Reminders(context: Context) {
     private val sp = context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val ser = ListSerializer(Reminder.serializer())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + app.sideline.tv.data.CrashLog.handler)
 
     private val _list = MutableStateFlow(load())
     val list: StateFlow<List<Reminder>> = _list

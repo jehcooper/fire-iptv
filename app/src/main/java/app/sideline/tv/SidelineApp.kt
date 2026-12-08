@@ -17,6 +17,7 @@ class SidelineApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         ctx = applicationContext
+        app.sideline.tv.data.CrashLog.install(this)
         app.sideline.tv.data.Profiles.init(this)
         app.sideline.tv.player.Timeshift.wipe(cacheDir)   // saved live TV never outlives the app
         Net.cacheDir = filesDir.resolve("xtream")

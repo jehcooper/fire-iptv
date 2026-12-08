@@ -163,7 +163,7 @@ private fun <T> VodBrowser(
             item { CategoryItem("Sort: ${SORTS.firstOrNull { it.first == sortId }?.second ?: "Provider order"}", false, selectOnFocus = false) { sorting = true } }
             item { CategoryItem("All titles  (${visibleAll.size})", selected == EVERYTHING) { selected = EVERYTHING } }
             item { CategoryItem("Recently added", selected == ALL) { selected = ALL } }
-            items(visibleCats, key = { "${it.accountId}:${it.id}" }) { c ->
+            items((visibleCats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
                 val k = "${c.accountId}:${c.id}"
                 CategoryItem("${c.name}  (${counts[k] ?: 0})", selected == k, onMenu = {
                     Confirm.ask("Hide \"${c.name}\"?", "You can show it again in Settings → Show or hide categories.", "Hide", destructive = true) {
@@ -191,7 +191,7 @@ private fun <T> VodBrowser(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 60.dp),
                 ) {
-                    items(continueItems, key = { it.key }) { p -> ProgressCard(p, onClick = { Play.resume(ctx, p) }) }
+                    items((continueItems).distinctBy { it.key }, key = { it.key }) { p -> ProgressCard(p, onClick = { Play.resume(ctx, p) }) }
                 }
             } else {
                 androidx.compose.runtime.CompositionLocalProvider(LocalPosterFill provides true) {
@@ -204,7 +204,7 @@ private fun <T> VodBrowser(
                         if (selected == WATCHLIST && shown.isEmpty()) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                         Text("Your watchlist is empty. Press ≡ on any title, or \"+ Watchlist\" on its page, to save it for later.", color = C.Muted, fontSize = 15.sp)
                     }
-                    items(shown, key = keyOf) { tile(it) }
+                    items((shown).distinctBy(keyOf), key = keyOf) { tile(it) }
                     }
                 }
             }
@@ -402,10 +402,10 @@ fun SeriesSheet(s: Series, onDismiss: () -> Unit) {
     var rating by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(s.seriesId) {
         val client = SidelineApp.repo.client(s.accountId)
-        val eps = client?.episodes(s.seriesId) ?: emptyList()
+        val eps = try { client?.episodes(s.seriesId) } catch (e: Exception) { null } ?: emptyList()
         episodes = eps
         season = eps.firstOrNull()?.season ?: 1
-        rating = client?.lastSeriesRating ?: app.sideline.tv.data.Tmdb.series(MovieInfoService.cleanTitle(s.name).first)?.certification
+        rating = try { client?.lastSeriesRating ?: app.sideline.tv.data.Tmdb.series(MovieInfoService.cleanTitle(s.name).first)?.certification } catch (e: Exception) { null }
     }
     DetailSheet(s.cover, onDismiss) {
         Text(s.name, color = C.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
@@ -427,12 +427,12 @@ fun SeriesSheet(s: Series, onDismiss: () -> Unit) {
         if (eps == null) { Text("Loading episodes…", color = C.Muted); return@DetailSheet }
         if (eps.isEmpty()) { Text("No episodes found.", color = C.Muted); return@DetailSheet }
         val seasons = eps.map { it.season }.distinct().sorted()
-        LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+        TvRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
             items(seasons) { n -> Chip("Season $n", n == season, onClick = { season = n }) }
         }
         Spacer(Modifier.height(10.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
-            items(eps.filter { it.season == season }, key = { it.id }) { e ->
+            items((eps.filter { it.season == season }).distinctBy { it.id }, key = { it.id }) { e ->
                 FocusCard(onClick = { Play.episode(ctx, e, s.name, s.seriesId, s.cover) }, modifier = Modifier.fillMaxWidth(), scaleOnFocus = 1.02f) { _ ->
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(model = e.image ?: s.cover, contentDescription = null, contentScale = ContentScale.Crop,
@@ -507,11 +507,11 @@ private fun FeaturedMovies(movies: List<Movie>, onOpen: (Movie) -> Unit) {
             color = C.Muted, modifier = Modifier.padding(16.dp),
         )
         else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
-            items(r, key = { it.title }) { row ->
+            items((r).distinctBy { it.title }, key = { it.title }) { row ->
                 Column {
                     Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                    LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
-                        items(row.items, key = { it.t.tmdbId }) { i ->
+                    TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
+                        items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
                             val m = i.movie ?: return@items
                             PosterCard(i.t.title, i.t.poster ?: m.poster, onClick = { onOpen(m) },
                                 onMenu = { TitleOptions.show(OptTarget(movie = m, tmdb = i.t)) },
@@ -548,11 +548,11 @@ private fun FeaturedSeries(series: List<Series>, onOpen: (Series) -> Unit) {
             color = C.Muted, modifier = Modifier.padding(16.dp),
         )
         else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
-            items(r, key = { it.title }) { row ->
+            items((r).distinctBy { it.title }, key = { it.title }) { row ->
                 Column {
                     Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                    LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
-                        items(row.items, key = { it.t.tmdbId }) { i ->
+                    TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
+                        items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
                             val sr = i.series ?: return@items
                             PosterCard(i.t.title, i.t.poster ?: sr.cover, onClick = { onOpen(sr) },
                                 onMenu = { TitleOptions.show(OptTarget(series = sr, tmdb = i.t)) },

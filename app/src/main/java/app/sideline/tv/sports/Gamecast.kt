@@ -31,7 +31,8 @@ data class Gamecast(
 ) {
     data class Line(val abbr: String, val periods: List<String>, val total: String, val extra: List<String> = emptyList())
     /** [away]/[home] as shown; [a]/[b] as numbers for the comparison bar. */
-    data class StatRow(val label: String, val away: String, val home: String, val a: Double?, val b: Double?)
+    /** [keys]: ESPN's stat names behind this line (used to find the team's league rank). */
+    data class StatRow(val label: String, val away: String, val home: String, val a: Double?, val b: Double?, val keys: List<String> = emptyList())
     data class Leader(val category: String, val away: String, val home: String)
     data class Event(val period: String, val clock: String, val team: String, val text: String, val kind: Kind)
     enum class Kind { SCORE, PENALTY, CARD_YELLOW, CARD_RED, SUB, OTHER }
@@ -162,13 +163,13 @@ object GamecastService {
                             return text to (p?.second ?: num(cs.firstOrNull()))
                         }
                         val (at, an) = side(a); val (bt, bn) = side(b)
-                        rows += Gamecast.StatRow(label, at, bt, an, bn)
+                        rows += Gamecast.StatRow(label, at, bt, an, bn, listOfNotNull(pct) + have)
                         continue
                     }
                 }
                 used += k
                 val (label, av) = a.getValue(k); val bv = b.getValue(k).second
-                rows += Gamecast.StatRow(prettyLabel(label), av, bv, num(av), num(bv))
+                rows += Gamecast.StatRow(prettyLabel(label), av, bv, num(av), num(bv), listOf(k))
             }
             rows.take(14)
         } else emptyList()

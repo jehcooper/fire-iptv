@@ -116,32 +116,32 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
         if (contMovies.isNotEmpty()) item {
             Column {
                 SectionTitle("Continue watching · Movies")
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(contMovies.take(20), key = { it.key }) { p -> ProgressCard(p, onClick = { Play.resume(ctx, p) }) }
+                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    items((contMovies.take(20)).distinctBy { it.key }, key = { it.key }) { p -> ProgressCard(p, onClick = { Play.resume(ctx, p) }) }
                 }
             }
         }
         if (contSeries.isNotEmpty()) item {
             Column {
                 SectionTitle("Continue watching · Series")
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(contSeries.take(20), key = { it.key }) { p -> ProgressCard(p, onClick = { Play.resume(ctx, p) }) }
+                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    items((contSeries.take(20)).distinctBy { it.key }, key = { it.key }) { p -> ProgressCard(p, onClick = { Play.resume(ctx, p) }) }
                 }
             }
         }
         if (upNext.isNotEmpty()) item {
             Column {
                 SectionTitle("Up next · from Trakt")
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(upNext.take(20), key = { "un:${it.series.accountId}:${it.episode.id}" }) { u -> UpNextCard(u) }
+                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    items((upNext.take(20)).distinctBy { "un:${it.series.accountId}:${it.episode.id}" }, key = { "un:${it.series.accountId}:${it.episode.id}" }) { u -> UpNextCard(u) }
                 }
             }
         }
         if (watchItems.isNotEmpty()) item {
             Column {
                 SectionTitle("Your watchlist")
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(watchItems, key = { (if (it is Movie) "m" else "s") + it.hashCode() }) { x ->
+                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    items((watchItems).distinctBy { (if (it is Movie) "m" else "s") + it.hashCode() }, key = { (if (it is Movie) "m" else "s") + it.hashCode() }) { x ->
                         when (x) {
                             is Movie -> PosterCard(x.name, x.poster, onClick = { Pages.movie(x) }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = x)) })
                             is Series -> PosterCard(x.name, x.cover, onClick = { Pages.series(x) }, kind = "series", onMenu = { TitleOptions.show(OptTarget(series = x)) })
@@ -153,16 +153,16 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
         if (favList.isNotEmpty()) item {
             Column {
                 SectionTitle("On now · your favourites")
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(favList, key = { it.key }) { c -> OnNowCard(c, onClick = { Play.channel(ctx, c, favList) }) }
+                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    items((favList).distinctBy { it.key }, key = { it.key }) { c -> OnNowCard(c, onClick = { Play.channel(ctx, c, favList) }) }
                 }
             }
         }
         if (mine.isNotEmpty()) item {
             Column {
                 SectionTitle("My Teams & followed games")
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(mine, key = { it.id }) { g -> GameCard(g, g.id in followed, spoilerFree, onClick = { openGame = g }, compact = true) }
+                TvRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    items((mine).distinctBy { it.id }, key = { it.id }) { g -> GameCard(g, g.id in followed, spoilerFree, onClick = { openGame = g }, compact = true) }
                 }
             }
         }
@@ -170,32 +170,32 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
         if (liveNow.isNotEmpty()) item {
             Column {
                 SectionTitle("Live in your leagues")
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(liveNow, key = { it.id }) { g -> GameCard(g, g.id in followed, spoilerFree, onClick = { openGame = g }, compact = true) }
+                TvRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    items((liveNow).distinctBy { it.id }, key = { it.id }) { g -> GameCard(g, g.id in followed, spoilerFree, onClick = { openGame = g }, compact = true) }
                 }
             }
         }
         if (recentCh.isNotEmpty()) item {
             Column {
                 SectionTitle("Recently watched")
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(recentCh, key = { it.key }) { c -> PosterCard(c.name, c.logo, wide = true, onClick = { Play.channel(ctx, c, recentCh) }) }
+                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    items((recentCh).distinctBy { it.key }, key = { it.key }) { c -> PosterCard(c.name, c.logo, wide = true, onClick = { Play.channel(ctx, c, recentCh) }) }
                 }
             }
         }
         if (movies.isNotEmpty()) item {
             Column {
                 SectionTitle("Latest movie releases")
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(latestMovies, key = { it.key }) { m -> PosterCard(m.name, m.poster, onClick = { openMovie = m }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = m)) }) }
+                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    items((latestMovies).distinctBy { it.key }, key = { it.key }) { m -> PosterCard(m.name, m.poster, onClick = { openMovie = m }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = m)) }) }
                 }
             }
         }
         if (yourSeries.isNotEmpty()) item {
             Column {
                 SectionTitle("Your series")
-                LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(yourSeries, key = { "${it.accountId}:${it.seriesId}" }) { s -> SeriesTile(s, onClick = { openSeries = s }) }
+                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    items((yourSeries).distinctBy { "${it.accountId}:${it.seriesId}" }, key = { "${it.accountId}:${it.seriesId}" }) { s -> SeriesTile(s, onClick = { openSeries = s }) }
                 }
             }
         }

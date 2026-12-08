@@ -151,10 +151,10 @@ fun LiveScreen() {
     if (guide) {
         // Full-width TV guide; categories become a row of chips across the top.
         Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 4.dp)) {
-            LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+            TvRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                 item { Chip("☰ List view", false, onClick = { guide = false }) }
                 item { Chip("★ Favourites", selected == FAV, onClick = { selected = FAV }) }
-                items(cats, key = { "${it.accountId}:${it.id}" }) { c ->
+                items((cats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
                     Chip(catLabel(c), selected == "${c.accountId}:${c.id}", onClick = { selected = "${c.accountId}:${c.id}" })
                 }
             }
@@ -184,7 +184,7 @@ fun LiveScreen() {
             }
             item { CategoryItem("Favourites (${favs.size})", selected == FAV, modifier = Modifier.focusRequester(favReq)) { selected = FAV } }
             item { CategoryItem("Recent (${recent.size})", selected == RECENT) { selected = RECENT } }
-            items(cats, key = { "${it.accountId}:${it.id}" }) { c ->
+            items((cats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
                 CategoryItem(catLabel(c), selected == "${c.accountId}:${c.id}", onMenu = {
                     Confirm.ask("Hide \"${c.name}\"?", "You can show it again in Settings → Show or hide categories.", "Hide", destructive = true) {
                         prefs.toggleHidden("live:${c.accountId}:${c.id}")
@@ -247,7 +247,7 @@ fun LiveScreen() {
                         Text(if (app.sideline.tv.data.FullGuide.loaded) "No programmes match." else
                             "Programme search uses the full TV guide (Settings → TV guide).", color = C.Muted, modifier = Modifier.padding(16.dp))
                     }
-                    items(progResults, key = { "${it.first.key}@${it.second.start}" }) { (c, item) ->
+                    items((progResults).distinctBy { "${it.first.key}@${it.second.start}" }, key = { "${it.first.key}@${it.second.start}" }) { (c, item) ->
                         ProgrammeRow(c, item, onClick = { pickProgramme(ctx, c, item, listOf(c)) })
                     }
                 }
@@ -260,7 +260,7 @@ fun LiveScreen() {
                 )
             }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
-                items(list, key = { it.key }) { c ->
+                items((list).distinctBy { it.key }, key = { it.key }) { c ->
                     FocusCard(
                         onClick = { Play.channel(ctx, c, list) },
                         onFocus = { focusedCh = c },

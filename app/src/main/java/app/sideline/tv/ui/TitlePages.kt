@@ -167,7 +167,8 @@ private fun TitlePage(page: Page.Title) {
     // Series: your provider's episodes (what you can actually play).
     val providerEps by produceState<List<Episode>?>(null, libSeries) {
         val s = libSeries ?: run { value = emptyList(); return@produceState }
-        value = SidelineApp.repo.client(s.accountId)?.episodes(s.seriesId) ?: emptyList()
+        // The provider may not answer: show no episodes rather than closing the app.
+        value = try { SidelineApp.repo.client(s.accountId)?.episodes(s.seriesId) } catch (e: Exception) { null } ?: emptyList()
     }
     val traktWatched by Trakt.watchedEps.collectAsState()
     val traktMovies by Trakt.watchedMovies.collectAsState()
@@ -342,7 +343,7 @@ private fun TitlePage(page: Page.Title) {
             // ---- Seasons & episodes (TMDB names, pictures and descriptions; ▶ where your provider has it) ----
             if (isTv && seasonNums.isNotEmpty()) {
                 item(key = "seasons") {
-                    LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    TvRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                         items(seasonNums) { n ->
                             val name = d?.seasons?.firstOrNull { it.number == n }?.name?.takeIf { it.isNotBlank() } ?: if (n == 0) "Specials" else "Season $n"
                             Chip(name, n == season, onClick = { season = n }, compact = true)
@@ -353,7 +354,7 @@ private fun TitlePage(page: Page.Title) {
                 val te = tmdbEps
                 val numbers = ((te?.map { it.number }.orEmpty()) + provider.map { it.number }).distinct().sorted()
                 if (te == null && providerEps == null) item(key = "eps-wait") { Text("Loading episodes…", color = C.Muted) }
-                items(numbers, key = { "ep-$season-$it" }) { n ->
+                items((numbers).distinctBy { "ep-$season-$it" }, key = { "ep-$season-$it" }) { n ->
                     val info = te?.firstOrNull { it.number == n }
                     val pe = provider.firstOrNull { it.number == n }
                     EpisodeRow(season, n, info, pe, libSeries, watched = pe?.let { epWatched(it) } ?: (tmdbId != null && "$season:$n" in traktWatched[tmdbId].orEmpty()))
@@ -365,8 +366,8 @@ private fun TitlePage(page: Page.Title) {
             if (cast.isNotEmpty()) item(key = "cast") {
                 Column {
                     Text("Cast", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                    LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                        items(cast, key = { it.id + it.role }) { p ->
+                    TvRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                        items((cast).distinctBy { it.id + it.role }, key = { it.id + it.role }) { p ->
                             // Every cast card is the same size: two lines for the name, one for the character.
                             FocusCard(onClick = { Pages.open(Page.Person(p.id, p.name, p.photo)) },
                                 modifier = Modifier.width(124.dp).height(182.dp).focusProperties { up = first },
@@ -394,8 +395,8 @@ private fun TitlePage(page: Page.Title) {
                         val have = parts.count { t -> index?.movie(t) != null }
                         Text(cname, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         Text("${parts.size} films in release order · $have in your library", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
-                        LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                            items(parts, key = { "c" + it.tmdbId }) { t -> TitlePoster(t, index) }
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                            items((parts).distinctBy { "c" + it.tmdbId }, key = { "c" + it.tmdbId }) { t -> TitlePoster(t, index) }
                         }
                     }
                 }
@@ -406,9 +407,9 @@ private fun TitlePage(page: Page.Title) {
             if (more.isNotEmpty()) item(key = "more") {
                 Column {
                     Text("More like this", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                    LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                         // ▲ from here goes straight up to the buttons (and the page scrolls to the top).
-                        items(libraryFirst(more, index), key = { it.tmdbId }) { t ->
+                        items((libraryFirst(more, index)).distinctBy { it.tmdbId }, key = { it.tmdbId }) { t ->
                             TitlePoster(t, index, modifier = if (cast.isEmpty()) Modifier.focusProperties { up = first } else Modifier)
                         }
                     }
@@ -522,10 +523,10 @@ private fun GridPage(title: String, subtitle: String, photo: String?, list: List
             }
             sorted.isEmpty() -> Text(app.sideline.tv.data.Tmdb.lastError.value ?: "Nothing found.", color = C.Muted)
             else -> androidx.compose.runtime.CompositionLocalProvider(LocalPosterFill provides true) { LazyVerticalGrid(
-                GridCells.Adaptive(130.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+                GridCells.Fixed(6), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp),
             ) {
-                items(sorted, key = { (if (it.isTv) "t" else "m") + it.tmdbId }) { t ->
+                items((sorted).distinctBy { (if (it.isTv) "t" else "m") + it.tmdbId }, key = { (if (it.isTv) "t" else "m") + it.tmdbId }) { t ->
                     TitlePoster(t, index, modifier = if (t === sorted.first()) Modifier.focusRequester(first) else Modifier)
                 }
             } }

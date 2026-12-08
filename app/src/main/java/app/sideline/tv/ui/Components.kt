@@ -1,5 +1,9 @@
 package app.sideline.tv.ui
 
+import androidx.compose.foundation.focusGroup
+
+import androidx.compose.ui.focus.focusProperties
+
 import androidx.compose.runtime.produceState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -68,6 +72,8 @@ import app.sideline.tv.sports.ScoreAlert
 import coil.compose.AsyncImage
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -84,6 +90,44 @@ val LocalPanelAlpha = androidx.compose.runtime.compositionLocalOf { 1f }
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun Modifier.rememberRowPosition(): Modifier = this.focusRestorer()
+
+/**
+ * A row of tiles for the remote. Remembers your place (like [rememberRowPosition]) and never lets ◀ ▶ jump out
+ * of the row to something elsewhere on the screen when the next tile isn't drawn yet (that made pages jump to
+ * the top while scrolling quickly). ◀ on the first tile still leaves the row (e.g. to the menu).
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+fun TvRow(
+    modifier: Modifier = Modifier,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+    contentPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(0.dp),
+    verticalAlignment: Alignment.Vertical = Alignment.Top,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier
+            .focusRestorer()
+            .focusProperties {
+                exit = { dir ->
+                    when (dir) {
+                        androidx.compose.ui.focus.FocusDirection.Right -> androidx.compose.ui.focus.FocusRequester.Cancel
+                        androidx.compose.ui.focus.FocusDirection.Left ->
+                            if (state.firstVisibleItemIndex == 0) androidx.compose.ui.focus.FocusRequester.Default
+                            else androidx.compose.ui.focus.FocusRequester.Cancel
+                        else -> androidx.compose.ui.focus.FocusRequester.Default
+                    }
+                }
+            }
+            .focusGroup(),
+        state = state,
+        horizontalArrangement = horizontalArrangement,
+        contentPadding = contentPadding,
+        verticalAlignment = verticalAlignment,
+        content = content,
+    )
+}
 
 /** The basic remote-friendly tile: grows and lights up when focused. Menu button = secondary action. */
 @Composable
@@ -251,6 +295,7 @@ fun PosterCard(
  * full title (never cut short; it wraps) and the rating · year. Library posters are swapped for TMDB's sharper
  * artwork when a match is found.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun GridPoster(
     title: String, image: String?, onClick: () -> Unit, modifier: Modifier, badge: String?,
@@ -267,8 +312,14 @@ private fun GridPoster(
     }
     val genres = remember(hq, clean) { if (kind != null) app.sideline.tv.data.TmdbApi.cachedGenres(clean.first, clean.second, kind == "series") else emptyList() }
     var focused by remember { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth()) {
-        FocusCard(onClick = onClick, onFocus = { focused = true; onFocus?.invoke() }, onMenu = onMenu, scaleOnFocus = 1.04f,
+    // When selected, scroll so the whole tile shows: poster AND the title, year and genre underneath.
+    val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    Column(modifier.fillMaxWidth().bringIntoViewRequester(bring)) {
+        FocusCard(onClick = onClick, onFocus = {
+            focused = true; onFocus?.invoke()
+            scope.launch { delay(60); try { bring.bringIntoView() } catch (_: Exception) {} }
+        }, onMenu = onMenu, scaleOnFocus = 1.04f,
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { focused = it.hasFocus }) { _ ->
             AsyncImage(model = hq ?: image, contentDescription = name, placeholder = ColorPainter(C.Surface2),

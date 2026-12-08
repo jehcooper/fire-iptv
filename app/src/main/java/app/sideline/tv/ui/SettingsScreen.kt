@@ -1,6 +1,9 @@
 package app.sideline.tv.ui
 
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -139,7 +142,7 @@ fun SettingsScreen() {
                 Text("Add each subscription and choose what it supplies. Everything shows together.", color = C.Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(accounts, key = { it.id }) { a ->
+                    items((accounts).distinctBy { it.id }, key = { it.id }) { a ->
                         val st = status[a.id]
                         FocusCard(onClick = { editing = a }, modifier = Modifier.width(300.dp).heightIn(min = 136.dp)) { _ ->
                             Column(Modifier.padding(16.dp)) {
@@ -175,7 +178,7 @@ fun SettingsScreen() {
                 Leagues.all.groupBy { it.group }.forEach { (group, list) ->
                     Text(group, color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                        items(list, key = { it.id }) { l -> Chip(l.name, l.id in favLeagues, onClick = { prefs.toggleLeague(l.id); SidelineApp.scores.refreshNow() }) }
+                        items((list).distinctBy { it.id }, key = { it.id }) { l -> Chip(l.name, l.id in favLeagues, onClick = { prefs.toggleLeague(l.id); SidelineApp.scores.refreshNow() }) }
                     }
                 }
             }
@@ -189,7 +192,7 @@ fun SettingsScreen() {
                 val opts by prefs.leagueOpts.collectAsState()
                 val picked = Leagues.all.filter { it.id in favLeagues } + confs.filter { it.id in favConfs }.map { Leagues.conferenceLeague(it) }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(picked, key = { it.id }) { l ->
+                    items((picked).distinctBy { it.id }, key = { it.id }) { l ->
                         val on = listOf("standings" to "table", "live" to "live", "popups" to "pop-ups").filter { "${l.id}|${it.first}" in opts }.map { it.second }
                         Chip(if (on.isEmpty()) l.tag else "${l.tag}: ${on.joinToString(" · ")}", on.isNotEmpty(), onClick = { leagueOptsFor = l.id })
                     }
@@ -203,7 +206,7 @@ fun SettingsScreen() {
                 Text("Each conference you pick gets its own tab on the Sports screen with all its games.", color = C.Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(confs, key = { it.id }) { c ->
+                    items((confs).distinctBy { it.id }, key = { it.id }) { c ->
                         Chip(c.short, c.id in favConfs, onClick = { prefs.toggleConference(c.id); SidelineApp.scores.refreshNow() })
                     }
                 }
@@ -218,7 +221,7 @@ fun SettingsScreen() {
                 val teamLeagues = Leagues.all.filter { it.kind == LeagueKind.TEAM && (it.id in favLeagues || (it.id == "ncaaf" && favConfs.isNotEmpty())) }
                 if (teamLeagues.isEmpty()) Text("Turn on a team league above first.", color = C.Faint)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(teamLeagues, key = { it.id }) { l -> Chip("Pick ${l.name} teams", false, onClick = { teamsFor = l.id }) }
+                    items((teamLeagues).distinctBy { it.id }, key = { it.id }) { l -> Chip("Pick ${l.name} teams", false, onClick = { teamsFor = l.id }) }
                 }
             }
         }
@@ -404,7 +407,7 @@ fun SettingsScreen() {
                 val cur by prefs.theme.collectAsState()
                 Text("Colour scheme for the whole app. Midnight teal is the default; Lavender is the previous look.", color = C.Muted, fontSize = 14.sp)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(Themes.all, key = { it.id }) { t -> ThemeCard(t, t.id == cur) { prefs.setTheme(t.id) } }
+                    items((Themes.all).distinctBy { it.id }, key = { it.id }) { t -> ThemeCard(t, t.id == cur) { prefs.setTheme(t.id) } }
                 }
             }
         }
@@ -415,7 +418,7 @@ fun SettingsScreen() {
                 val curF by prefs.font.collectAsState()
                 Text("Text style for the whole app. Each one is sized so titles fit the same way.", color = C.Muted, fontSize = 14.sp)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items(Fonts.all, key = { it.id }) { f -> FontCard(f, f.id == curF) { prefs.setFont(f.id) } }
+                    items((Fonts.all).distinctBy { it.id }, key = { it.id }) { f -> FontCard(f, f.id == curF) { prefs.setFont(f.id) } }
                 }
             }
         }
@@ -485,6 +488,22 @@ fun SettingsScreen() {
                 Text("Scores come from ESPN's public feed. It's unofficial and may change.", color = C.Faint, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 Chip("⟳ Reload channels & movies", false, onClick = { SidelineApp.repo.refresh() })
+                // Problem log: crashes and background problems, so they can be fixed.
+                val problems by app.sideline.tv.data.CrashLog.entries.collectAsState()
+                var showLog by remember { mutableStateOf(false) }
+                Spacer(Modifier.height(14.dp))
+                Text("Problem log", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                val crashes = problems.count { it.kind.startsWith("Crash") }
+                Text(if (problems.isEmpty()) "No problems recorded."
+                    else "${problems.size} recorded (${crashes} crash" + (if (crashes == 1) "" else "es") + "). Latest: " +
+                        java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(problems.first().time)) +
+                        " · build ${problems.first().build}. Open it and send a photo, or open the phone remote page.",
+                    color = if (crashes > 0) C.Gold else C.Muted, fontSize = 14.sp)
+                if (problems.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    Chip("View problem log", false, onClick = { showLog = true })
+                    Chip("Clear", false, onClick = { app.sideline.tv.data.CrashLog.clear() })
+                }
+                if (showLog) ProblemLogDialog { showLog = false }
             }
         }
     }
@@ -659,7 +678,7 @@ private fun TeamPicker(leagueId: String, onDone: () -> Unit) {
                     if (title.isNotBlank()) item(key = "h-$title", span = { GridItemSpan(maxLineSpan) }) {
                         Text(title, color = C.Accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                     }
-                    items(list, key = { "$title-${it.id}" }) { t ->
+                    items((list).distinctBy { "$title-${it.id}" }, key = { "$title-${it.id}" }) { t ->
                         val on = "$leagueId|${t.id}" in fav
                         FocusCard(onClick = {
                             Confirm.ask(if (on) "Remove ${t.name} from your teams?" else "Add ${t.name} to your teams?",
@@ -748,7 +767,7 @@ private fun CategoryManager(kind: String, onDone: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp),
                 ) {
-                    items(cats, key = { "${it.accountId}:${it.id}" }) { c ->
+                    items((cats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
                         val k = "$kind:${c.accountId}:${c.id}"
                         val shown = k !in hidden
                         Chip(if (shown) "✓ ${c.name}" else c.name, shown, onClick = {
@@ -799,7 +818,7 @@ private fun HiddenChannels(onDone: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp),
                 ) {
-                    items(list, key = { it.key }) { c -> Chip("↺ ${c.name}", false, onClick = { prefs.toggleHiddenChannel(c.key) }) }
+                    items((list).distinctBy { it.key }, key = { it.key }) { c -> Chip("↺ ${c.name}", false, onClick = { prefs.toggleHiddenChannel(c.key) }) }
                 }
             }
         }
@@ -1043,6 +1062,43 @@ private fun FontCard(f: FontChoice, selected: Boolean, onClick: () -> Unit) {
                     Text(f.note, color = C.Faint, fontSize = 11.sp, maxLines = 1)
                 }
                 if (selected) Text("✓", color = C.Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** The saved crashes / background problems, newest first. */
+@Composable
+private fun ProblemLogDialog(onDismiss: () -> Unit) {
+    val entries by app.sideline.tv.data.CrashLog.entries.collectAsState()
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    TvDialog(onDismiss) {
+        Box(Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
+            Column(Modifier.width(980.dp).fillMaxHeight(0.92f).background(C.Surface, RoundedCornerShape(16.dp)).padding(22.dp)) {
+                Text("Problem log", color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Newest first · ▲▼ to scroll · Back to close", color = C.Muted, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
+                    entries.forEachIndexed { i, e ->
+                        // Each entry in a few chunks, so ▼ steps through long ones.
+                        val lines = e.text.lines()
+                        lines.chunked(8).forEachIndexed { j, part ->
+                            item(key = "e$i-$j") {
+                                var f by remember { mutableStateOf(false) }
+                                Column(Modifier.fillMaxWidth().then(if (i == 0 && j == 0) Modifier.focusRequester(first) else Modifier)
+                                    .onFocusChanged { f = it.isFocused }.focusable()
+                                    .background(if (f) C.Surface2 else Color.Transparent, RoundedCornerShape(8.dp)).padding(10.dp)) {
+                                    if (j == 0) Text(java.text.SimpleDateFormat("d MMM yyyy, h:mm:ss a", java.util.Locale.getDefault()).format(java.util.Date(e.time)) +
+                                        " · build ${e.build} · ${e.kind} · ${e.where}",
+                                        color = if (e.kind.startsWith("Crash")) C.Gold else C.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text(part.joinToString("\n"), color = C.Muted, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

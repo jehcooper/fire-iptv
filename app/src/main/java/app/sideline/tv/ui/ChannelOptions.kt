@@ -116,7 +116,10 @@ private fun GuideChooser(c: Channel, onDone: () -> Unit, onDismiss: () -> Unit) 
     val prefs = SidelineApp.prefs
     val G = app.sideline.tv.data.FullGuide
     val first = remember { FocusRequester() }
-    val cands = remember(c.key) { G.candidates(c, 30) }
+    // Matching against every guide channel can take a moment on the stick: done in the background.
+    val cands by androidx.compose.runtime.produceState(emptyList<app.sideline.tv.data.FullGuide.Candidate>(), c.key) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { G.candidates(c, 30) } catch (e: Exception) { emptyList() } }
+    }
     LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     fun pick(id: String?) {
         prefs.setGuideOverride(c.key, id)

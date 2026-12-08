@@ -81,7 +81,7 @@ fun StandingsSection(games: List<Game>, favTeams: Set<String>, leagueOpts: Set<S
     Column {
         SectionTitle("Standings · live")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-            items(cards, key = { it.leagueId + it.name }) { g -> StandingsCard(g, favIds) }
+            items((cards).distinctBy { it.leagueId + it.name }, key = { it.leagueId + it.name }) { g -> StandingsCard(g, favIds) }
         }
     }
 }

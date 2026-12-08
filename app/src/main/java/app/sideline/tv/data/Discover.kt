@@ -31,7 +31,7 @@ object Discover {
 
     data class Row(val title: String, val items: List<Item>)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.sideline.tv.data.CrashLog.handler)
     private const val MAX_AGE = 12 * 3600_000L
 
     private val _raw = MutableStateFlow<List<Pair<String, List<Title>>>>(emptyList())

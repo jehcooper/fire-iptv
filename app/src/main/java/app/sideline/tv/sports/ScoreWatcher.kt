@@ -22,7 +22,7 @@ data class ScoreAlert(val game: Game, val kind: AlertKind, val headline: String,
  * (and, if enabled, any game involving a favourite team).
  */
 class ScoreWatcher(private val prefs: Prefs) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.sideline.tv.data.CrashLog.handler)
 
     private val _board = MutableStateFlow<Map<String, List<Game>>>(emptyMap())
     val board: StateFlow<Map<String, List<Game>>> = _board

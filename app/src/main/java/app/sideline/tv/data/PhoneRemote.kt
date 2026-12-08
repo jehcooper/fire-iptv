@@ -105,6 +105,7 @@ object PhoneRemote {
             !authed -> respond(out, 401, "application/json", """{"ok":false,"error":"pair"}""".toByteArray())
             method == "GET" && path == "/api/search" -> json(out, search(query["q"] ?: ""))
             method == "POST" && path == "/api/play" -> json(out, play(query["type"] ?: "", query["id"] ?: ""))
+            method == "GET" && path == "/api/problems" -> respond(out, 200, "text/plain; charset=utf-8", CrashLog.asText().toByteArray())
             method == "GET" && path == "/api/profiles" -> json(out, buildJsonObject {
                 putJsonArray("profiles") { Profiles.all.value.forEach { p -> addJsonObject { put("id", p.id); put("name", p.name); put("photo", p.avatar == "photo") } } }
             })

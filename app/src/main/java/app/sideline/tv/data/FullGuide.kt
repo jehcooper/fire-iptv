@@ -21,7 +21,7 @@ import java.util.zip.GZIPInputStream
  * 12 hours back (for catch-up) to 2 days ahead, only for channels you haven't hidden.
  */
 object FullGuide {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.sideline.tv.data.CrashLog.handler)
     private const val MAX_AGE = 12 * 3600_000L
 
     /** epg channel id (lower-case) → programmes, sorted by start. */

@@ -203,7 +203,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                         Text("$title · ${list.size}", color = if (title == "Live") C.Live else C.Muted, fontSize = 13.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp))
                     }
-                    items(list, key = { it.id }) { g ->
+                    items((list).distinctBy { it.id }, key = { it.id }) { g ->
                         GameListRow(
                             g, standTick, g.id in followed, g.id in pinned, spoilerFree, selected = g.id == shown?.id,
                             onFocus = { focusedId = g.id },
@@ -332,6 +332,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
     val matches = rememberMatches(game)
     var detail by remember(game.id) { mutableStateOf<app.sideline.tv.sports.GameDetail?>(null) }
     val cast = rememberGamecast(SidelineApp.scores.game(game.id) ?: game)
+    val ranks = rememberTeamRanks(game)
     LaunchedEffect(game.id) {
         if (game.state == "pre") return@LaunchedEffect
         while (true) {
@@ -381,12 +382,12 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
             matches.isEmpty() -> item(key = "ch-none") {
                 Text("No channel found yet. Still checking the TV guide; or try Live TV's sports categories.", color = C.Muted, fontSize = 13.sp)
             }
-            else -> items(matches.take(8), key = { "ch-" + it.channel.key }) { m ->
+            else -> items((matches.take(8)).distinctBy { "ch-" + it.channel.key }, key = { "ch-" + it.channel.key }) { m ->
                 MatchRow(m, onClick = { Play.channel(ctx, m.channel, matches.map { it.channel }) })
             }
         }
         if (!spoilerFree) {
-            gamecastItems(game, cast)
+            gamecastItems(game, cast, ranks)
             detail?.let { d ->
                 item(key = "detail") {
                     GameDetailView(d)
@@ -547,6 +548,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
     val first = remember { FocusRequester() }
     var detail by remember(game.id) { mutableStateOf<app.sideline.tv.sports.GameDetail?>(null) }
     val cast = rememberGamecast(SidelineApp.scores.game(game.id) ?: game)
+    val ranks = rememberTeamRanks(game)
 
     // Keep the clock, score and game detail fresh while this panel is open.
     LaunchedEffect(game.id) {
@@ -568,7 +570,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
                     item { ScoreHeader(live, spoilerFree, compact = true) }
                     if (!spoilerFree) {
-                        gamecastItems(live, cast)
+                        gamecastItems(live, cast, ranks)
                         detail?.let { d -> item { GameDetailView(d) } }
                     }
                 }
@@ -596,7 +598,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
                             color = C.Muted, fontSize = 13.sp,
                         )
                         else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
-                            items(matches, key = { it.channel.key }) { m ->
+                            items((matches).distinctBy { it.channel.key }, key = { it.channel.key }) { m ->
                                 MatchRow(m, onClick = { Play.channel(ctx, m.channel, matches.map { it.channel }) })
                             }
                         }

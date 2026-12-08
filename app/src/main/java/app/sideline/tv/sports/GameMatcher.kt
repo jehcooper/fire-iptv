@@ -31,7 +31,7 @@ data class ChannelMatch(val channel: Channel, val tier: MatchTier, val reason: S
  * game panel can show them instantly.
  */
 object GameMatcher {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + app.sideline.tv.data.CrashLog.handler)
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<ChannelMatch>>>()
     private val _updates = MutableStateFlow(0)
     /** Bumps whenever new results land, so open screens can re-read [cached]. */

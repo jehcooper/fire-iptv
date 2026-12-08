@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.withPermit
  * movies and series from accounts marked "on-demand". Same screen, either subscription.
  */
 class Repository(private val prefs: Prefs) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.sideline.tv.data.CrashLog.handler)
 
     private val clients = mutableMapOf<String, XtreamClient>()
     fun client(accountId: String): XtreamClient? {

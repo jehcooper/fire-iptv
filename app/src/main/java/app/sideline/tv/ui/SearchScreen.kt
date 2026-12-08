@@ -133,8 +133,10 @@ fun SearchScreen() {
                 if (r.error != null) item { Text(r.error, color = C.Gold, fontSize = 14.sp) }
                 if (r.lib.isNotEmpty()) item(key = "lib") {
                     Section("In your library (${r.lib.size})") {
-                        LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                            items(r.lib, key = { x ->
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                            items((r.lib).distinctBy { x ->
+                                when (x) { is app.sideline.tv.data.Movie -> "m" + x.key; is app.sideline.tv.data.Series -> "s${x.accountId}:${x.seriesId}"; else -> x.hashCode() }
+                            }, key = { x ->
                                 when (x) { is app.sideline.tv.data.Movie -> "m" + x.key; is app.sideline.tv.data.Series -> "s${x.accountId}:${x.seriesId}"; else -> x.hashCode() }
                             }) { x ->
                                 when (x) {
@@ -167,15 +169,15 @@ fun SearchScreen() {
                 }
                 if (r.titles.isNotEmpty()) item(key = "titles") {
                     Section("Movies & series") {
-                        LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                            items(libraryFirst(r.titles, index), key = { (if (it.isTv) "t" else "m") + it.tmdbId }) { t -> TitlePoster(t, index) }
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                            items((libraryFirst(r.titles, index)).distinctBy { (if (it.isTv) "t" else "m") + it.tmdbId }, key = { (if (it.isTv) "t" else "m") + it.tmdbId }) { t -> TitlePoster(t, index) }
                         }
                     }
                 }
                 if (r.people.isNotEmpty()) item(key = "people") {
                     Section("People") {
-                        LazyRow(Modifier.rememberRowPosition(), horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                            items(r.people, key = { it.id }) { p ->
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                            items((r.people).distinctBy { it.id }, key = { it.id }) { p ->
                                 FocusCard(onClick = { Pages.open(Page.Person(p.id, p.name, p.photo)) }, modifier = Modifier.width(150.dp)) { _ ->
                                     Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                         AsyncImage(model = p.photo, contentDescription = null, contentScale = ContentScale.Crop,

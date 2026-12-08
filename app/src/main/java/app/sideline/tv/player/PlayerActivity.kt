@@ -1005,6 +1005,27 @@ class PlayerActivity : ComponentActivity() {
         if (::player.isInitialized) player.play()
     }
 
+    /** Left the app (Home button) while on live TV: let go of the provider connection; tune again on return. */
+    private var releasedLive = false
+
+    override fun onStop() {
+        super.onStop()
+        if (!::player.isInitialized || isFinishing) return
+        if (live && !catchUp && current != null) {
+            stopTimeshift()
+            player.stop()
+            releasedLive = true
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (releasedLive) {
+            releasedLive = false
+            current?.let { tune(it, failover = true) }
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         stopTimeshift()
@@ -1238,13 +1259,13 @@ class PlayerActivity : ComponentActivity() {
                         item(key = "act-games") {
                             app.sideline.tv.ui.CategoryItem("🏟 Live games & scores", false, selectOnFocus = false) { channelPanel = false; gamesPanel = true }
                         }
-                        items(groups, key = { it.first }) { (k, name) ->
+                        items((groups).distinctBy { it.first }, key = { it.first }) { (k, name) ->
                             app.sideline.tv.ui.CategoryItem(name, group == k) { group = k }
                         }
                     }
                     Spacer(Modifier.width(16.dp))
                     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
-                        items(list, key = { it.key }) { c ->
+                        items((list).distinctBy { it.key }, key = { it.key }) { c ->
                             PanelChannelRow(c, c.key == cur?.key, c.key in favs,
                                 modifier = if (c.key == cur?.key) Modifier.focusRequester(curFocus) else Modifier,
                                 onClick = {
@@ -1340,7 +1361,7 @@ class PlayerActivity : ComponentActivity() {
                                 Text("$heading  (${list.size})", color = C.Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(top = 8.dp))
                             }
-                            items(list, key = { "$heading-${it.id}" }) { g ->
+                            items((list).distinctBy { "$heading-${it.id}" }, key = { "$heading-${it.id}" }) { g ->
                                 GameRow(g, pinned, followed, if (g.id == firstId) Modifier.focusRequester(first) else Modifier)
                             }
                         }
@@ -1376,7 +1397,7 @@ class PlayerActivity : ComponentActivity() {
                             })
                         }
                         if (tracks.isNotEmpty()) item { Text("In this file", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
-                        items(tracks, key = { it.group.mediaTrackGroup.id + it.label }) { t ->
+                        items((tracks).distinctBy { it.group.mediaTrackGroup.id + it.label }, key = { it.group.mediaTrackGroup.id + it.label }) { t ->
                             val on = textOn && t.group.isSelected
                             Chip(if (on) "✓ ${t.label}" else t.label, on, onClick = { selectTrack(t); subsPanel = false })
                         }
@@ -1396,7 +1417,7 @@ class PlayerActivity : ComponentActivity() {
                                 }
                             })
                         } else {
-                            items(results!!.take(15), key = { it.fileId }) { r ->
+                            items((results!!.take(15)).distinctBy { it.fileId }, key = { it.fileId }) { r ->
                                 FocusCard(onClick = {
                                     if (busy) return@FocusCard
                                     busy = true; status = "Downloading…"
