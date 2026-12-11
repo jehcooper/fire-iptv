@@ -289,6 +289,11 @@ fun PosterCard(
         if (badge != null) Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { Pill(badge, badgeColor, badgeTextColor) }
     }
 }
+// Made once (they were being made again for every poster tile on every redraw).
+private val RX_TRAILING_YEAR = Regex("\\((19|20)\\d{2}\\)\\s*$")
+private val RX_TRAILING_YEAR_SPACED = Regex("\\s*\\((19|20)\\d{2}\\)\\s*$")
+private val RX_YEAR_IN_BRACKETS = Regex("\\((19|20)\\d{2}\\)")
+
 
 /**
  * Grid tile (Movies, Series, people and genre pages): a clean poster with nothing on it, and below it the
@@ -302,9 +307,9 @@ private fun GridPoster(
     onFocus: (() -> Unit)?, onMenu: (() -> Unit)?, badgeColor: Color, kind: String?, metaOverride: String? = null,
 ) {
     val clean = remember(title) { app.sideline.tv.data.MovieInfoService.cleanTitle(title) }
-    val hasYearInTitle = Regex("\\((19|20)\\d{2}\\)\\s*$").containsMatchIn(title)
-    val name = if (kind != null) clean.first else if (hasYearInTitle) title.replace(Regex("\\s*\\((19|20)\\d{2}\\)\\s*$"), "") else title
-    val year = clean.second ?: Regex("\\((19|20)\\d{2}\\)").find(title)?.value?.trim('(', ')')
+    val hasYearInTitle = RX_TRAILING_YEAR.containsMatchIn(title)
+    val name = if (kind != null) clean.first else if (hasYearInTitle) title.replace(RX_TRAILING_YEAR_SPACED, "") else title
+    val year = clean.second ?: RX_YEAR_IN_BRACKETS.find(title)?.value?.trim('(', ')')
     val hq by produceSafe<String?>(app.sideline.tv.data.TmdbApi.cachedPoster(clean.first, clean.second, kind == "series"), title, kind) {
         if (kind == null || value != null || !app.sideline.tv.data.Tmdb.configured) return@produceSafe
         delay(450)   // only for tiles you stop on or scroll past slowly

@@ -53,7 +53,12 @@ class XtreamClient(val account: Account) {
         // Downloaded straight to the stick (several lists can download at once), then read one at a time:
         // reading a big list takes a lot of memory, and several at once could run the stick out of memory.
         f.parentFile?.mkdirs()
-        val tmp = java.io.File(f.path + ".tmp")
+        // Each download gets its own temporary file (two reloads can overlap); leftovers from an app that
+        // was closed mid-download are cleared after an hour.
+        val now = System.currentTimeMillis()
+        f.parentFile?.listFiles { x -> x.name.startsWith(f.name) && x.name.endsWith(".tmp") && now - x.lastModified() > 3_600_000 }
+            ?.forEach { try { it.delete() } catch (_: Exception) {} }
+        val tmp = java.io.File(f.path + "." + System.nanoTime() + ".tmp")
         try {
             Net.download(apiUrl(action), tmp)
             bigListLock.withLock {
