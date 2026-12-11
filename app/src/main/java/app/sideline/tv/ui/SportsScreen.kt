@@ -334,7 +334,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
     val cast = rememberGamecast(SidelineApp.scores.game(game.id) ?: game)
     val ranks = rememberTeamRanks(game)
     SafeEffect(game.id) {
-        if (game.state == "pre") return@LaunchedEffect
+        if (game.state == "pre") return@SafeEffect
         while (true) {
             app.sideline.tv.sports.GameDetails.load(SidelineApp.scores.game(game.id) ?: game)?.let { detail = it }
             delay(if ((SidelineApp.scores.game(game.id) ?: game).isLive) 30_000 else 5 * 60_000)
@@ -430,7 +430,7 @@ private fun TablesView(leagueId: String, favIds: Set<String>) {
     var groups by remember(leagueId) { mutableStateOf<List<StandGroup>?>(null) }
     val first = remember { FocusRequester() }
     SafeEffect(leagueId) {
-        val l = Leagues.byId(leagueId) ?: return@LaunchedEffect
+        val l = Leagues.byId(leagueId) ?: return@SafeEffect
         while (true) {
             val off = Standings.official(l)
             val games = SidelineApp.scores.board.value.values.flatten().filter { Leagues.byId(it.leagueId)?.baseId == l.baseId }

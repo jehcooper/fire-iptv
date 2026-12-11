@@ -93,9 +93,12 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
     val favOrder by prefs.favOrder.collectAsState()
     val favList = remember(favCh, favOrder, channels) { prefs.orderedFavs().mapNotNull { repo.channel(it) } }
     // Latest releases: newest release year first (then most recently added), when the provider gives years.
-    val latestMovies = remember(movies) {
-        if (movies.none { it.year != null }) movies.takeLast(30).reversed()
-        else movies.filter { it.year != null }.sortedWith(compareByDescending<app.sideline.tv.data.Movie> { it.year }.thenByDescending { it.added }).take(30)
+    // Sorting the whole library takes a moment on the stick, so it's done off the main thread.
+    val latestMovies by produceSafe(emptyList<app.sideline.tv.data.Movie>(), movies) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            if (movies.none { it.year != null }) movies.takeLast(30).reversed()
+            else movies.filter { it.year != null }.sortedWith(compareByDescending<app.sideline.tv.data.Movie> { it.year }.thenByDescending { it.added }).take(30)
+        }
     }
     // Your series: ones you've watched (most recent first), then ones you've starred.
     val favSeries by prefs.favSeries.collectAsState()

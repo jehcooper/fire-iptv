@@ -85,9 +85,9 @@ fun LivePreview(channel: Channel?, modifier: Modifier = Modifier) {
     SafeEffect(channel?.key, startedTick) {
         player.stop()
         problem = false
-        val c = channel ?: return@LaunchedEffect
+        val c = channel ?: return@SafeEffect
         delay(1_000) // only when you pause on a channel, so fast scrolling doesn't open streams
-        val url = SidelineApp.repo.client(c.accountId)?.liveUrl(c) ?: return@LaunchedEffect
+        val url = SidelineApp.repo.client(c.accountId)?.liveUrl(c) ?: return@SafeEffect
         val item = MediaItem.Builder().setUri(url).apply { if (url.contains(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
         player.setMediaItem(item)
         player.prepare()

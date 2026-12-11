@@ -138,7 +138,7 @@ fun LiveScreen() {
     // Load now/next for whichever channel has focus, after a short pause so scrolling stays smooth.
     SafeEffect(focusedCh?.key) {
         epg = emptyList()
-        val c = focusedCh ?: return@LaunchedEffect
+        val c = focusedCh ?: return@SafeEffect
         delay(350)
         epg = repo.epgCached(c)
     }

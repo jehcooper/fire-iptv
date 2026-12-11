@@ -202,11 +202,14 @@ class PlayerActivity : ComponentActivity() {
                 out.add(TextRenderer(output, outputLooper).apply { experimentalSetLegacyDecodingEnabled(true) })
             }
         }
-        // Big enough buffer to hold about 5 minutes of a paused live channel (capped at 160 MB of memory).
-        // Kept as-is: it's the fallback for pausing when the 30-minute saved copy isn't running.
+        // Big enough buffer to hold about 5 minutes of a paused live channel (the fallback for pausing when the
+        // 30-minute saved copy isn't running): up to 160 MB, but never more than 30% of the memory Android lets
+        // the app use, so a big buffer can't run the stick out of memory (that closes the app).
+        val bufferBytes = minOf(160L * 1024 * 1024, (Runtime.getRuntime().maxMemory() * 0.30).toLong())
+            .coerceAtLeast(32L * 1024 * 1024).toInt()
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 330_000, 2_500, 5_000)
-            .setTargetBufferBytes(160 * 1024 * 1024)
+            .setTargetBufferBytes(bufferBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         player = ExoPlayer.Builder(this, renderers)
@@ -220,44 +223,52 @@ class PlayerActivity : ComponentActivity() {
             .build()
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                // Movies/episodes: if subtitles are on, assume they caused it — turn them off and carry on.
-                if (!live && !subsRecoveryTried && subtitlesActive()) {
-                    subsRecoveryTried = true
-                    recoverWithoutSubtitles()
-                    return
-                }
-                // HLS fell too far behind the live point (e.g. after a long pause): jump back to live.
-                if (live && !catchUp && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                    player.seekToDefaultPosition(); player.prepare(); player.playWhenReady = true
-                    flash("Back to live")
-                    return
-                }
-                val detail = (error.cause?.message ?: error.message ?: "").take(80)
-                handleFailure(error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ') +
-                    if (detail.isNotBlank()) ": $detail" else "")
+                try {
+                    // Movies/episodes: if subtitles are on, assume they caused it — turn them off and carry on.
+                    if (!live && !subsRecoveryTried && subtitlesActive()) {
+                        subsRecoveryTried = true
+                        recoverWithoutSubtitles()
+                        return
+                    }
+                    // HLS fell too far behind the live point (e.g. after a long pause): jump back to live.
+                    if (live && !catchUp && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                        player.seekToDefaultPosition(); player.prepare(); player.playWhenReady = true
+                        flash("Back to live")
+                        return
+                    }
+                    val detail = (error.cause?.message ?: error.message ?: "").take(80)
+                    handleFailure(error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ') +
+                        if (detail.isNotBlank()) ": $detail" else "")
+                } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "player event: onPlayerError") }
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                paused = !playWhenReady
-                updateAwake()
-                if (!live && player.playbackState == Player.STATE_READY) traktScrobble(if (playWhenReady) "start" else "pause")
+                try {
+                    paused = !playWhenReady
+                    updateAwake()
+                    if (!live && player.playbackState == Player.STATE_READY) traktScrobble(if (playWhenReady) "start" else "pause")
+                } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "player event: onPlayWhenReadyChanged") }
             }
             override fun onTracksChanged(tracks: Tracks) {
-                // First time a movie/episode's tracks are known: apply the subtitles-on/off preference.
-                if (!live && !subsInitDone && !tracks.isEmpty) { subsInitDone = true; autoSubtitles() }
-                if (!live && !frameMatched) matchFrameRate(tracks)
+                try {
+                    // First time a movie/episode's tracks are known: apply the subtitles-on/off preference.
+                    if (!live && !subsInitDone && !tracks.isEmpty) { subsInitDone = true; autoSubtitles() }
+                    if (!live && !frameMatched) matchFrameRate(tracks)
+                } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "player event: onTracksChanged") }
             }
             override fun onPlaybackStateChanged(state: Int) {
-                updateAwake()
-                stallJob?.cancel()
-                if (state == Player.STATE_BUFFERING && live && !catchUp) {
-                    // A live stream stuck buffering this long is treated as dropped → reconnect.
-                    stallJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(12_000); handleFailure("stalled") }
-                }
-                steadyJob?.cancel()
-                if (state == Player.STATE_READY && live) steadyJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(30_000); retries = 0 }
-                if (state == Player.STATE_READY && !live && !traktStarted && player.playWhenReady) traktScrobble("start")
-                if (state == Player.STATE_ENDED && !live) traktScrobble("stop")
-                if (state == Player.STATE_ENDED && live && !catchUp) handleFailure("ended")
+                try {
+                    updateAwake()
+                    stallJob?.cancel()
+                    if (state == Player.STATE_BUFFERING && live && !catchUp) {
+                        // A live stream stuck buffering this long is treated as dropped → reconnect.
+                        stallJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(12_000); handleFailure("stalled") }
+                    }
+                    steadyJob?.cancel()
+                    if (state == Player.STATE_READY && live) steadyJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(30_000); retries = 0 }
+                    if (state == Player.STATE_READY && !live && !traktStarted && player.playWhenReady) traktScrobble("start")
+                    if (state == Player.STATE_ENDED && !live) traktScrobble("stop")
+                    if (state == Player.STATE_ENDED && live && !catchUp) handleFailure("ended")
+                } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "player event: onPlaybackStateChanged") }
             }
         })
 

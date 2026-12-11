@@ -18,23 +18,26 @@ class SidelineApp : Application(), ImageLoaderFactory {
         super.onCreate()
         ctx = applicationContext
         app.sideline.tv.data.CrashLog.install(this)
-        app.sideline.tv.data.Profiles.init(this)
-        app.sideline.tv.player.Timeshift.wipe(cacheDir)   // saved live TV never outlives the app
+        // Each optional start-up step is guarded on its own: one failing (and noted in the problem log)
+        // must never stop the app from opening.
+        fun step(name: String, block: () -> Unit) = try { block() } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "start-up: $name") }
+        step("profiles") { app.sideline.tv.data.Profiles.init(this) }
+        step("clear saved live TV") { app.sideline.tv.player.Timeshift.wipe(cacheDir) }   // saved live TV never outlives the app
         Net.cacheDir = filesDir.resolve("xtream")
         prefs = Prefs(this)
-        app.sideline.tv.ui.Themes.set(prefs.theme.value)
-        app.sideline.tv.ui.Fonts.set(prefs.font.value)
-        app.sideline.tv.data.Omdb.init(this)
+        step("theme") { app.sideline.tv.ui.Themes.set(prefs.theme.value); app.sideline.tv.ui.Fonts.set(prefs.font.value) }
+        step("ratings") { app.sideline.tv.data.Omdb.init(this) }
         repo = Repository(prefs)
         prefs.onChannelEdit = { repo.applyEdits() }
         scores = ScoreWatcher(prefs)
         progress = WatchProgress(this)
-        reminders = app.sideline.tv.data.Reminders(this).also { it.start() }
-        if (prefs.accounts.value.isNotEmpty()) repo.refresh()
-        scores.start()
-        app.sideline.tv.data.Discover.startWarming(repo)
-        app.sideline.tv.data.Trakt.start()
-        app.sideline.tv.data.PhoneRemote.start(this)
+        reminders = app.sideline.tv.data.Reminders(this)
+        step("reminders") { reminders.start() }
+        step("load channels") { if (prefs.accounts.value.isNotEmpty()) repo.refresh() }
+        step("scores") { scores.start() }
+        step("discover") { app.sideline.tv.data.Discover.startWarming(repo) }
+        step("Trakt") { app.sideline.tv.data.Trakt.start() }
+        step("phone remote") { app.sideline.tv.data.PhoneRemote.start(this) }
 
         // Track whether any of our screens is showing, so score polling pauses when the app is in the background.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

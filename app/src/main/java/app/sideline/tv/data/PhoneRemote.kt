@@ -28,6 +28,8 @@ object PhoneRemote {
     private var server: ServerSocket? = null
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
+    /** Runs a phone request on the TV's main thread; if it fails, it's noted in the problem log instead of closing the app. */
+    private fun onMain(block: () -> Unit) { main.post { try { block() } catch (e: Exception) { CrashLog.skipped(e, "phone remote action") } } }
 
     /** The code shown on the TV while a phone is asking to connect (null otherwise). */
     private val _pairCode = MutableStateFlow<String?>(null)
@@ -150,19 +152,19 @@ object PhoneRemote {
     private fun play(type: String, id: String): JsonObject {
         val repo = SidelineApp.repo
         val msg: String = when (type) {
-            "movie" -> repo.movies.value.firstOrNull { it.key == id }?.let { m -> main.post { Play.movie(app, m) }; "Playing ${MovieInfoService.cleanTitle(m.name).first} on the TV" }
-            "channel" -> repo.channel(id)?.let { c -> main.post { Play.channel(app, c) }; "Playing ${c.name} on the TV" }
+            "movie" -> repo.movies.value.firstOrNull { it.key == id }?.let { m -> onMain { Play.movie(app, m) }; "Playing ${MovieInfoService.cleanTitle(m.name).first} on the TV" }
+            "channel" -> repo.channel(id)?.let { c -> onMain { Play.channel(app, c) }; "Playing ${c.name} on the TV" }
             "series" -> {
                 val acc = id.substringBefore(':'); val sid = id.substringAfter(':').toIntOrNull()
                 val s = repo.series.value.firstOrNull { it.accountId == acc && it.seriesId == sid }
                 if (s == null) null else {
                     // Carry on where you were; otherwise the first episode.
                     val p = SidelineApp.progress.entries.value.firstOrNull { it.kind == "episode" && it.accountId == acc && it.seriesId == sid }
-                    if (p != null) { main.post { Play.resume(app, p) }; "Resuming ${p.title} ${p.subtitle} on the TV" }
+                    if (p != null) { onMain { Play.resume(app, p) }; "Resuming ${p.title} ${p.subtitle} on the TV" }
                     else {
                         thread(isDaemon = true) {
                             val eps = try { kotlinx.coroutines.runBlocking { Trakt.episodesOf(s, 6 * 3600_000L) } } catch (e: Exception) { emptyList() }
-                            eps.firstOrNull()?.let { e -> main.post { Play.episode(app, e, s.name, s.seriesId, s.cover) } }
+                            eps.firstOrNull()?.let { e -> onMain { Play.episode(app, e, s.name, s.seriesId, s.cover) } }
                         }
                         "Starting ${MovieInfoService.cleanTitle(s.name).first} on the TV"
                     }

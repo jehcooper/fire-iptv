@@ -485,6 +485,7 @@ fun SettingsScreen() {
                 }
                 Text("Empire TV build ${buildNumber(androidx.compose.ui.platform.LocalContext.current)}", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text("Catch-up: $catchup", color = C.Muted, fontSize = 14.sp)
+                Text("Memory the app may use: ${Runtime.getRuntime().maxMemory() / (1024 * 1024)} MB", color = C.Faint, fontSize = 13.sp)
                 Text("Scores come from ESPN's public feed. It's unofficial and may change.", color = C.Faint, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 Chip("⟳ Reload channels & movies", false, onClick = { SidelineApp.repo.refresh() })
@@ -983,7 +984,7 @@ private fun TraktLoginDialog(onDone: () -> Unit) {
     val close = remember { FocusRequester() }
     SafeEffect(Unit) {
         val dc = app.sideline.tv.data.Trakt.startSignIn()
-        if (dc == null) { result = app.sideline.tv.data.Trakt.status.value.ifBlank { "Couldn't start sign-in. Check the Client ID." }; return@LaunchedEffect }
+        if (dc == null) { result = app.sideline.tv.data.Trakt.status.value.ifBlank { "Couldn't start sign-in. Check the Client ID." }; return@SafeEffect }
         code = dc
         result = if (app.sideline.tv.data.Trakt.waitForSignIn(dc)) "✓ Connected to Trakt. Your watchlist and progress will sync in a minute."
             else app.sideline.tv.data.Trakt.status.value.ifBlank { "The code expired or was refused. Try again." }
