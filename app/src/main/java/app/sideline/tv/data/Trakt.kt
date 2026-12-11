@@ -169,7 +169,7 @@ object Trakt {
             if (withRedirect) put("redirect_uri", "urn:ietf:wg:oauth:2.0:oob")
         }
         for (h in hosts()) for (withRedirect in listOf(secret.isNotBlank(), secret.isBlank())) {
-            val r = try { post(h, "/oauth/token", body(withRedirect)) } catch (e: Exception) { null } ?: continue
+            val r = try { withContext(Dispatchers.IO) { post(h, "/oauth/token", body(withRedirect)) } } catch (e: Exception) { null } ?: continue
             if (r.code == 200) {
                 val o = try { Net.json.parseToJsonElement(r.body).obj() } catch (e: Exception) { null } ?: continue
                 val token = o.s("access_token") ?: continue
