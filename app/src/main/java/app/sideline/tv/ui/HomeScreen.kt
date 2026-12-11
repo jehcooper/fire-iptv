@@ -218,7 +218,7 @@ fun OnNowCard(c: app.sideline.tv.data.Channel, onClick: () -> Unit) {
     val guideVersion by app.sideline.tv.data.FullGuide.version.collectAsState()
     var now by remember(c.key) { mutableStateOf<app.sideline.tv.data.EpgItem?>(null) }
     var next by remember(c.key) { mutableStateOf<app.sideline.tv.data.EpgItem?>(null) }
-    LaunchedEffect(c.key, guideVersion) {
+    SafeEffect(c.key, guideVersion) {
         val items = SidelineApp.repo.epgCached(c)
         val t = System.currentTimeMillis() / 1000
         now = items.firstOrNull { t in it.start until it.end }
@@ -262,7 +262,7 @@ private fun ForYouHero() {
     val movies by SidelineApp.repo.movies.collectAsState()
     val seriesAll by SidelineApp.repo.series.collectAsState()
     val index = rememberLibraryIndex()
-    LaunchedEffect(Unit) { app.sideline.tv.data.Discover.load(); app.sideline.tv.data.TmdbApi.genres() }
+    SafeEffect(Unit) { app.sideline.tv.data.Discover.load(); app.sideline.tv.data.TmdbApi.genres() }
     val last = progress.firstOrNull()
     val lastArt = rememberTmdbArt(last?.title ?: "", last?.kind == "episode")
     val picks = remember(raw, index) {
@@ -279,9 +279,9 @@ private fun ForYouHero() {
     val showLast = last != null && k == 0
     val cur = if (showLast) null else picks[k - (if (last != null) 1 else 0)]
     val backdrop = if (showLast) lastArt?.backdrop ?: last?.image else cur?.backdrop
-    LaunchedEffect(backdrop) { Backdrop.url.value = backdrop }
+    SafeEffect(backdrop) { Backdrop.url.value = backdrop }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Backdrop.url.value = null } }
-    LaunchedEffect(focused, count) {
+    SafeEffect(focused, count) {
         while (!focused) { kotlinx.coroutines.delay(9000); i = (i + 1) % count }
     }
     val m = cur?.let { if (!it.isTv) index?.movie(it) else null }

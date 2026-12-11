@@ -38,7 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -105,7 +105,7 @@ fun PagesHost() {
 fun rememberLibraryIndex(): Discover.Index? {
     val movies by SidelineApp.repo.movies.collectAsState()
     val series by SidelineApp.repo.series.collectAsState()
-    val idx by produceState(Discover.cachedIndex(movies, series), movies, series) {
+    val idx by produceSafe(Discover.cachedIndex(movies, series), movies, series) {
         value = withContext(Dispatchers.Default) { Discover.indexFor(movies, series) }
     }
     return idx
@@ -149,24 +149,24 @@ private fun TitlePage(page: Page.Title) {
     val knownIds by prefs.tmdbIds.collectAsState()
 
     // 1) Which TMDB title this is.
-    val tmdbId by produceState(page.t?.tmdbId ?: libKey?.let { knownIds[it] }, page) {
-        if (value != null || !app.sideline.tv.data.Tmdb.configured) return@produceState
-        val name = libMovie?.name ?: libSeries?.name ?: return@produceState
+    val tmdbId by produceSafe(page.t?.tmdbId ?: libKey?.let { knownIds[it] }, page) {
+        if (value != null || !app.sideline.tv.data.Tmdb.configured) return@produceSafe
+        val name = libMovie?.name ?: libSeries?.name ?: return@produceSafe
         val (clean, year) = MovieInfoService.cleanTitle(name)
         value = TmdbApi.findId(clean, libMovie?.year?.toString() ?: year, isTv)
     }
-    LaunchedEffect(tmdbId, libKey) { val id = tmdbId; if (id != null && libKey != null) prefs.rememberTmdbId(libKey, id) }
+    SafeEffect(tmdbId, libKey) { val id = tmdbId; if (id != null && libKey != null) prefs.rememberTmdbId(libKey, id) }
     // 2) Its details.
-    val d by produceState<TmdbApi.Details?>(null, tmdbId) { tmdbId?.let { value = TmdbApi.details(it, isTv) } }
-    val lookedUp by produceState(false, tmdbId) { delay(if (tmdbId == null) 6000 else 12000); value = true }
+    val d by produceSafe<TmdbApi.Details?>(null, tmdbId) { tmdbId?.let { value = TmdbApi.details(it, isTv) } }
+    val lookedUp by produceSafe(false, tmdbId) { delay(if (tmdbId == null) 6000 else 12000); value = true }
 
     val title = d?.title ?: page.t?.title ?: (libMovie?.name ?: libSeries?.name)?.let { MovieInfoService.cleanTitle(it).first } ?: ""
     val backdrop = d?.backdrop ?: page.t?.backdrop
     val poster = d?.poster ?: page.t?.poster ?: libMovie?.poster ?: libSeries?.cover
 
     // Series: your provider's episodes (what you can actually play).
-    val providerEps by produceState<List<Episode>?>(null, libSeries) {
-        val s = libSeries ?: run { value = emptyList(); return@produceState }
+    val providerEps by produceSafe<List<Episode>?>(null, libSeries) {
+        val s = libSeries ?: run { value = emptyList(); return@produceSafe }
         // The provider may not answer: show no episodes rather than closing the app.
         value = try { SidelineApp.repo.client(s.accountId)?.episodes(s.seriesId) } catch (e: Exception) { null } ?: emptyList()
     }
@@ -178,7 +178,7 @@ private fun TitlePage(page: Page.Title) {
     val syncExclude by prefs.traktExclude.collectAsState()
     val ratings by Trakt.ratings.collectAsState()
     val traktToken by prefs.traktToken.collectAsState()
-    LaunchedEffect(Unit) { Trakt.refreshWatched() }
+    SafeEffect(Unit) { Trakt.refreshWatched() }
 
     fun epWatched(e: Episode): Boolean =
         Play.episodeKey(e) in done || (tmdbId != null && "${e.season}:${e.number}" in traktWatched[tmdbId].orEmpty())
@@ -195,7 +195,7 @@ private fun TitlePage(page: Page.Title) {
         }
     }
     var season by remember(seasonNums) { mutableStateOf(nextEp?.season ?: seasonNums.firstOrNull { it > 0 } ?: seasonNums.firstOrNull() ?: 1) }
-    val tmdbEps by produceState<List<TmdbApi.Ep>?>(null, tmdbId, season, d) {
+    val tmdbEps by produceSafe<List<TmdbApi.Ep>?>(null, tmdbId, season, d) {
         value = null
         val id = tmdbId
         value = if (id != null && isTv && d != null) TmdbApi.season(id, season) ?: emptyList() else emptyList()
@@ -205,7 +205,7 @@ private fun TitlePage(page: Page.Title) {
     var traktHint by remember { mutableStateOf("") }
     val first = remember { FocusRequester() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = app.sideline.tv.ui.rememberSafeScope()
 
     Box(Modifier.fillMaxSize()) {
         if (backdrop != null) {
@@ -237,7 +237,7 @@ private fun TitlePage(page: Page.Title) {
                         }
                         // IMDb, Rotten Tomatoes and Metacritic (via your OMDb key).
                         val imdbId = d?.imdbId
-                        val scores by produceState<app.sideline.tv.data.Omdb.Scores?>(null, imdbId) {
+                        val scores by produceSafe<app.sideline.tv.data.Omdb.Scores?>(null, imdbId) {
                             value = imdbId?.let { app.sideline.tv.data.Omdb.scores(it) }
                         }
                         scores?.takeIf { !it.isEmpty }?.let { sc ->
@@ -275,7 +275,7 @@ private fun TitlePage(page: Page.Title) {
                             id != null -> "trakt"
                             else -> "back"
                         }
-                        LaunchedEffect(firstKind) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
+                        SafeEffect(firstKind) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
                         fun fm(kind: String) = if (kind == firstKind) Modifier.focusRequester(first) else Modifier
                         androidx.compose.foundation.layout.FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -370,7 +370,7 @@ private fun TitlePage(page: Page.Title) {
                         items((cast).distinctBy { it.id + it.role }, key = { it.id + it.role }) { p ->
                             // Every cast card is the same size: two lines for the name, one for the character.
                             FocusCard(onClick = { Pages.open(Page.Person(p.id, p.name, p.photo)) },
-                                modifier = Modifier.width(124.dp).height(182.dp).focusProperties { up = first },
+                                modifier = Modifier.width(124.dp).height(182.dp).focusProperties { up = first.orDefault() },
                                 shape = RoundedCornerShape(14.dp)) { _ ->
                                 Column(Modifier.fillMaxSize().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     AsyncImage(model = p.photo, contentDescription = null, contentScale = ContentScale.Crop,
@@ -390,7 +390,7 @@ private fun TitlePage(page: Page.Title) {
             // ---- The rest of the film series (TMDB collection), in release order ----
             d?.collection?.let { (cid, cname) ->
                 item(key = "collection") {
-                    val parts by produceState<List<Discover.Title>>(emptyList(), cid) { value = TmdbApi.collection(cid) }
+                    val parts by produceSafe<List<Discover.Title>>(emptyList(), cid) { value = TmdbApi.collection(cid) }
                     if (parts.size > 1) Column {
                         val have = parts.count { t -> index?.movie(t) != null }
                         Text(cname, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
@@ -410,7 +410,7 @@ private fun TitlePage(page: Page.Title) {
                     TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                         // ▲ from here goes straight up to the buttons (and the page scrolls to the top).
                         items((libraryFirst(more, index)).distinctBy { it.tmdbId }, key = { it.tmdbId }) { t ->
-                            TitlePoster(t, index, modifier = if (cast.isEmpty()) Modifier.focusProperties { up = first } else Modifier)
+                            TitlePoster(t, index, modifier = if (cast.isEmpty()) Modifier.focusProperties { up = first.orDefault() } else Modifier)
                         }
                     }
                 }
@@ -463,7 +463,7 @@ private fun prettyDate(iso: String): String = try {
 @Composable
 internal fun RateDialog(current: Int?, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(24.dp)) {
@@ -487,14 +487,14 @@ internal fun RateDialog(current: Int?, onPick: (Int) -> Unit, onDismiss: () -> U
 @Composable
 private fun PersonPage(p: Page.Person) {
     val index = rememberLibraryIndex()
-    val credits by produceState<List<Discover.Title>?>(null, p.id) { value = TmdbApi.personCredits(p.id) }
+    val credits by produceSafe<List<Discover.Title>?>(null, p.id) { value = TmdbApi.personCredits(p.id) }
     GridPage(p.name, "Movies and series with ${p.name}", p.photo, credits, index)
 }
 
 @Composable
 private fun BrowsePage(p: Page.Browse) {
     val index = rememberLibraryIndex()
-    val list by produceState<List<Discover.Title>?>(null, p) { value = p.load() }
+    val list by produceSafe<List<Discover.Title>?>(null, p) { value = p.load() }
     GridPage(p.title, "Most popular first · ▶ = in your library", null, list, index)
 }
 
@@ -502,7 +502,7 @@ private fun BrowsePage(p: Page.Browse) {
 private fun GridPage(title: String, subtitle: String, photo: String?, list: List<Discover.Title>?, index: Discover.Index?) {
     val first = remember { FocusRequester() }
     val sorted = remember(list, index) { list?.let { libraryFirst(it, index) } }
-    LaunchedEffect(sorted?.isNotEmpty()) { if (sorted?.isNotEmpty() == true) { delay(250); try { first.requestFocus() } catch (_: Exception) {} } }
+    SafeEffect(sorted?.isNotEmpty()) { if (sorted?.isNotEmpty() == true) { delay(250); try { first.requestFocus() } catch (_: Exception) {} } }
     Column(Modifier.fillMaxSize().padding(start = 64.dp, end = 48.dp, top = 36.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (photo != null) {

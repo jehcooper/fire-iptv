@@ -82,7 +82,7 @@ fun LivePreview(channel: Channel?, modifier: Modifier = Modifier) {
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
-    LaunchedEffect(channel?.key, startedTick) {
+    SafeEffect(channel?.key, startedTick) {
         player.stop()
         problem = false
         val c = channel ?: return@LaunchedEffect

@@ -61,7 +61,7 @@ fun ProgramGuide(channels: List<Channel>) {
     val windowLen = 150 * 60L
     var focused by remember { mutableStateOf<Pair<Channel, EpgItem?>?>(null) }
     var tick by remember { mutableLongStateOf(nowSec) }
-    LaunchedEffect(Unit) { while (true) { delay(60_000); tick = System.currentTimeMillis() / 1000 } }
+    SafeEffect(Unit) { while (true) { delay(60_000); tick = System.currentTimeMillis() / 1000 } }
 
     Column(Modifier.fillMaxSize()) {
         // Top: live preview of the highlighted channel, and the highlighted programme's details.
@@ -135,7 +135,7 @@ private fun GuideRow(
     val allReminders by SidelineApp.reminders.list.collectAsState()
     val reminderStarts = remember(allReminders, c.key) { allReminders.filter { it.channelKey == c.key }.map { it.start }.toSet() }
     val guideVersion by app.sideline.tv.data.FullGuide.version.collectAsState()
-    LaunchedEffect(c.key, guideVersion) { items = SidelineApp.repo.epgCached(c) }
+    SafeEffect(c.key, guideVersion) { items = SidelineApp.repo.epgCached(c) }
     val windowEnd = windowStart + windowLen
     val slots = remember(items, windowStart) {
         val list = (items ?: emptyList()).filter { it.end > windowStart && it.start < windowEnd && it.end > it.start }.sortedBy { it.start }

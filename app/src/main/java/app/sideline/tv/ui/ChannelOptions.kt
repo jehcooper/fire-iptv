@@ -22,7 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,7 +54,7 @@ fun ChannelMenuHost() {
     val isFav = c.key in favs
     val renamed = names.containsKey(c.key)
     fun close() { ChannelMenu.target = null }
-    LaunchedEffect(c.key) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(c.key) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
 
     if (renaming) {
         SearchDialog(
@@ -117,10 +117,10 @@ private fun GuideChooser(c: Channel, onDone: () -> Unit, onDismiss: () -> Unit) 
     val G = app.sideline.tv.data.FullGuide
     val first = remember { FocusRequester() }
     // Matching against every guide channel can take a moment on the stick: done in the background.
-    val cands by androidx.compose.runtime.produceState(emptyList<app.sideline.tv.data.FullGuide.Candidate>(), c.key) {
+    val cands by app.sideline.tv.ui.produceSafe(emptyList<app.sideline.tv.data.FullGuide.Candidate>(), c.key) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { G.candidates(c, 30) } catch (e: Exception) { emptyList() } }
     }
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     fun pick(id: String?) {
         prefs.setGuideOverride(c.key, id)
         G.reload()

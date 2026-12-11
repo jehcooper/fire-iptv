@@ -18,7 +18,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,7 +60,7 @@ fun StandingsSection(games: List<Game>, favTeams: Set<String>, leagueOpts: Set<S
     }
     if (leagueIds.isEmpty()) return
     var official by remember { mutableStateOf<Map<String, List<StandGroup>>>(emptyMap()) }
-    LaunchedEffect(leagueIds) {
+    SafeEffect(leagueIds) {
         while (true) {
             official = leagueIds.mapNotNull { id -> Leagues.byId(id)?.let { l -> id to Standings.official(l) } }.toMap()
             delay(15 * 60_000L)
@@ -179,7 +179,7 @@ fun FullStandingsDialog(g: StandGroup, favIds: Set<String>, onDismiss: () -> Uni
     val first = remember { FocusRequester() }
     val start = g.rows.indexOfFirst { it.teamId in favIds }.coerceAtLeast(0)
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (start - 4).coerceAtLeast(0))
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(720.dp).fillMaxHeight(0.9f).clip(RoundedCornerShape(16.dp)).background(C.Surface).padding(20.dp)) {

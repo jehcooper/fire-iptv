@@ -16,7 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -83,7 +83,7 @@ fun ProfilesDialog(onDismiss: () -> Unit) {
             placeholder = "Name", actionLabel = "Add")
         return
     }
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -134,7 +134,7 @@ private fun ProfileEditor(p: Profiles.Profile, onDone: () -> Unit) {
             placeholder = "Name", actionLabel = "Save")
         return
     }
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
         Box(Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(760.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(26.dp),

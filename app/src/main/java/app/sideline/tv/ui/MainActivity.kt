@@ -5,7 +5,6 @@ import kotlinx.coroutines.launch
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +45,7 @@ import androidx.compose.material.icons.rounded.SportsHockey
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,20 +74,22 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppOpens.count.value += 1
-        SidelineApp.repo.checkAccounts(force = true)
-        app.sideline.tv.data.Trakt.onAppOpen()
+        try { SidelineApp.repo.checkAccounts(force = true) } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "checking accounts") }
+        try { app.sideline.tv.data.Trakt.onAppOpen() } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "Trakt sync") }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { SidelineTheme { Root() } }
+        setSafeContent { SidelineTheme { Root() } }
     }
 
     override fun onResume() {
         super.onResume()
-        SidelineApp.scores.refreshNow()
-        // Re-reads the full TV guide only if it's more than 12 hours old.
-        if (SidelineApp.repo.channels.value.isNotEmpty()) app.sideline.tv.data.FullGuide.load()
+        try {
+            SidelineApp.scores.refreshNow()
+            // Re-reads the full TV guide only if it's more than 12 hours old.
+            if (SidelineApp.repo.channels.value.isNotEmpty()) app.sideline.tv.data.FullGuide.load()
+        } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "refreshing scores / guide") }
     }
 }
 
@@ -163,7 +164,7 @@ private fun Root() {
 private fun Sidebar(tab: Tab, onSelect: (Tab) -> Unit, build: Int) {
     var expanded by androidx.compose.runtime.remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = app.sideline.tv.ui.rememberSafeScope()
     val width by androidx.compose.animation.core.animateDpAsState(if (expanded) 232.dp else 76.dp, label = "sidebar")
     val requesters = androidx.compose.runtime.remember { Tab.entries.associateWith { FocusRequester() } }
     Box(
@@ -174,7 +175,7 @@ private fun Sidebar(tab: Tab, onSelect: (Tab) -> Unit, build: Int) {
                 else Brush.horizontalGradient(listOf(C.Rail, C.Rail)),
             )
             .onFocusChanged { expanded = it.hasFocus }
-            .focusProperties { enter = { requesters[tab] ?: FocusRequester.Default } }
+            .focusProperties { enter = { requesters[tab]?.orDefault() ?: FocusRequester.Default } }
             .focusGroup(),
     ) {
         Column(Modifier.fillMaxHeight().padding(start = 12.dp, top = 18.dp, bottom = 12.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -291,7 +292,7 @@ private fun HintBar(tab: Tab) {
 private fun UpdateBanner(build: Int) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var show by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
-    androidx.compose.runtime.LaunchedEffect(build) {
+    app.sideline.tv.ui.SafeEffect(build) {
         val sp = ctx.getSharedPreferences("sideline", android.content.Context.MODE_PRIVATE)
         val last = sp.getInt("lastBuild", 0)
         if (build > 0 && build != last) {
@@ -374,7 +375,7 @@ private fun LoadingDialog() {
 @Composable
 private fun Clock() {
     var now by androidx.compose.runtime.remember { mutableStateOf(System.currentTimeMillis()) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    app.sideline.tv.ui.SafeEffect(Unit) {
         while (true) {
             now = System.currentTimeMillis()
             kotlinx.coroutines.delay(60_000 - now % 60_000)
@@ -395,12 +396,12 @@ private fun ExpiryReminder() {
         val at = status[a.id]?.expiresAt ?: return@mapNotNull null
         if (at - System.currentTimeMillis() <= 7 * 86_400_000L) a to at else null
     }
-    androidx.compose.runtime.LaunchedEffect(opens, soon.size) {
+    app.sideline.tv.ui.SafeEffect(opens, soon.size) {
         if (soon.isNotEmpty() && shownFor != opens) { shownFor = opens; open = true }
     }
     if (!open || soon.isEmpty()) return
     val ok = androidx.compose.runtime.remember { FocusRequester() }
-    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(250); try { ok.requestFocus() } catch (_: Exception) {} }
+    app.sideline.tv.ui.SafeEffect(Unit) { kotlinx.coroutines.delay(250); try { ok.requestFocus() } catch (_: Exception) {} }
     TvDialog({ open = false }) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(620.dp).background(C.Surface, RoundedCornerShape(18.dp)).padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

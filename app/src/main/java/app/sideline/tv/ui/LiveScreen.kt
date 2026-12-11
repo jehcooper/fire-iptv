@@ -31,7 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -114,14 +114,14 @@ fun LiveScreen() {
     var searchProgrammes by rememberSaveable { mutableStateOf(false) }
     val guideVersion by app.sideline.tv.data.FullGuide.version.collectAsState()
     // Programme search over the full TV guide: (channel, programme) pairs.
-    val progResults by produceState(initialValue = emptyList<Pair<Channel, EpgItem>>(), query, guideVersion, channels) {
+    val progResults by produceSafe(initialValue = emptyList<Pair<Channel, EpgItem>>(), query, guideVersion, channels) {
         value = withContext(Dispatchers.Default) {
             app.sideline.tv.data.FullGuide.search(query).mapNotNull { (epg, item) ->
                 repo.channelsForEpg(epg).firstOrNull()?.let { it to item }
             }
         }
     }
-    val list by produceState(initialValue = emptyList<Channel>(), selected, query, channels, favs, recent, hidden, favOrder) {
+    val list by produceSafe(initialValue = emptyList<Channel>(), selected, query, channels, favs, recent, hidden, favOrder) {
         if (selected == SEARCH) delay(250)
         value = withContext(Dispatchers.Default) {
             when (selected) {
@@ -136,7 +136,7 @@ fun LiveScreen() {
     }
 
     // Load now/next for whichever channel has focus, after a short pause so scrolling stays smooth.
-    LaunchedEffect(focusedCh?.key) {
+    SafeEffect(focusedCh?.key) {
         epg = emptyList()
         val c = focusedCh ?: return@LaunchedEffect
         delay(350)
@@ -170,14 +170,14 @@ fun LiveScreen() {
         // Coming in from the left menu, the cursor lands on Favourites.
         val favReq = remember { FocusRequester() }
         LazyColumn(Modifier.width(270.dp).focusProperties {
-            enter = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Right && favs.isNotEmpty()) favReq else FocusRequester.Default }
+            enter = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Right && favs.isNotEmpty()) favReq.orDefault() else FocusRequester.Default }
         }, verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
             item { CategoryItem("TV guide view", false, selectOnFocus = false) { guide = true } }
             item {
                 // OK always opens the search window (with the last search filled in);
                 // ▶ goes straight to the search bar on the right.
                 CategoryItem("Search", selected == SEARCH, selectOnFocus = false,
-                    modifier = Modifier.focusProperties { if (selected == SEARCH) right = searchBar }) {
+                    modifier = Modifier.focusProperties { if (selected == SEARCH) right = searchBar.orDefault() }) {
                     selected = SEARCH
                     searching = true
                 }

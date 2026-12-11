@@ -1,9 +1,11 @@
 package app.sideline.tv.player
 
+import app.sideline.tv.ui.SafeEffect
+
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import app.sideline.tv.ui.setSafeContent
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -83,7 +85,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import app.sideline.tv.sports.AlertKind
 import app.sideline.tv.sports.Game
 import app.sideline.tv.sports.GameMatcher
@@ -249,10 +251,10 @@ class PlayerActivity : ComponentActivity() {
                 stallJob?.cancel()
                 if (state == Player.STATE_BUFFERING && live && !catchUp) {
                     // A live stream stuck buffering this long is treated as dropped → reconnect.
-                    stallJob = lifecycleScope.launch { delay(12_000); handleFailure("stalled") }
+                    stallJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(12_000); handleFailure("stalled") }
                 }
                 steadyJob?.cancel()
-                if (state == Player.STATE_READY && live) steadyJob = lifecycleScope.launch { delay(30_000); retries = 0 }
+                if (state == Player.STATE_READY && live) steadyJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(30_000); retries = 0 }
                 if (state == Player.STATE_READY && !live && !traktStarted && player.playWhenReady) traktScrobble("start")
                 if (state == Player.STATE_ENDED && !live) traktScrobble("stop")
                 if (state == Player.STATE_ENDED && live && !catchUp) handleFailure("ended")
@@ -273,7 +275,7 @@ class PlayerActivity : ComponentActivity() {
                 loadSegments(item)
                 // Details for the pause screen.
                 val mv = item.movie
-                if (mv != null) lifecycleScope.launch { details = MovieInfoService.get(mv) }
+                if (mv != null) lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { details = MovieInfoService.get(mv) }
                 else if (!item.plot.isNullOrBlank()) details = MovieInfo(title = item.subtitle, plot = item.plot, poster = item.image)
                 showInfoBriefly()
             }
@@ -286,34 +288,34 @@ class PlayerActivity : ComponentActivity() {
         if (!ui.getBoolean("keys_$kind", false)) {
             ui.edit().putBoolean("keys_$kind", true).apply()
             keysCard = kind
-            lifecycleScope.launch { delay(15_000); keysCard = null }
+            lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(15_000); keysCard = null }
         }
 
         // A phone asking to connect: show its code here too.
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
             app.sideline.tv.data.PhoneRemote.pairCode.collect { code ->
-                if (code != null) { toast = "📱 Phone remote code: $code"; toastJob?.cancel(); toastJob = lifecycleScope.launch { delay(60_000); toast = null } }
+                if (code != null) { toast = "📱 Phone remote code: $code"; toastJob?.cancel(); toastJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(60_000); toast = null } }
             }
         }
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
             SidelineApp.reminders.due.collect { r ->
                 reminder = r
                 promptJob?.cancel()
-                promptJob = lifecycleScope.launch { delay(60_000); reminder = null }
+                promptJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(60_000); reminder = null }
             }
         }
         // Games starting: offer to watch or pin, instead of a passive pop-up.
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
             SidelineApp.scores.alerts.collect { a ->
                 if (a.kind == AlertKind.STARTED || a.kind == AlertKind.STARTING_SOON) {
                     prompt = a
                     promptJob?.cancel()
-                    promptJob = lifecycleScope.launch { delay(15_000); prompt = null }
+                    promptJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(15_000); prompt = null }
                 }
             }
         }
 
-        setContent {
+        setSafeContent {
             SidelineTheme {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     AndroidView(
@@ -428,7 +430,7 @@ class PlayerActivity : ComponentActivity() {
         val match = tracks.firstOrNull { langMatches(it.language, lang) }
         when {
             match != null -> selectTrack(match)
-            OpenSubtitles.configured && externalSub == null -> lifecycleScope.launch {
+            OpenSubtitles.configured && externalSub == null -> lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
                 try {
                     val results = searchSubs()
                     val best = results.firstOrNull { !it.hearingImpaired } ?: results.firstOrNull()
@@ -490,7 +492,7 @@ class PlayerActivity : ComponentActivity() {
         showInfoBriefly()
         epgJob?.cancel()
         epg = emptyList()
-        epgJob = lifecycleScope.launch { epg = repo.epg(c, 3) }
+        epgJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { epg = repo.epg(c, 3) }
     }
 
     private fun handleFailure(why: String) {
@@ -507,7 +509,7 @@ class PlayerActivity : ComponentActivity() {
                 flash("Reconnecting… (try $retries of ${waits.size})")
                 player.stop()
                 reconnectJob?.cancel()
-                reconnectJob = lifecycleScope.launch {
+                reconnectJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
                     delay(wait * 1000L)
                     val client = repo.client(c.accountId) ?: return@launch
                     if (current?.key == c.key) startLive(client.liveUrl(c))
@@ -520,7 +522,7 @@ class PlayerActivity : ComponentActivity() {
                 flash("Stream dropped. Switching to: ${backup.name}")
                 player.stop()
                 reconnectJob?.cancel()
-                reconnectJob = lifecycleScope.launch { delay(1500); tune(backup, failover = true) }
+                reconnectJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(1500); tune(backup, failover = true) }
                 return
             }
             flash("This channel isn't working right now ($why). Press OK on it again or try another.")
@@ -552,7 +554,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Jump to the channel showing a game: best match from "Take me to the game". */
     private fun watchGame(g: Game) {
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
             val matches = GameMatcher.cached(g.id) ?: GameMatcher.quick(g, repo)
             val top = matches.firstOrNull { it.strong } ?: matches.firstOrNull()
             if (top == null) {
@@ -619,7 +621,7 @@ class PlayerActivity : ComponentActivity() {
     private fun detectGame(c: Channel, known: Game?) {
         curGame = known
         catchUpGame = null
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
             val g = known ?: run {
                 val soon = System.currentTimeMillis() + 3600_000L
                 val games = SidelineApp.scores.board.value.values.flatten().distinctBy { it.id }
@@ -688,7 +690,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun loadSegments(v: Play.Item.Vod) {
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
             try {
                 val e = v.episodeObj
                 val sr = e?.let { ep -> repo.series.value.firstOrNull { it.accountId == ep.accountId && it.seriesId == v.seriesId } }
@@ -702,7 +704,7 @@ class PlayerActivity : ComponentActivity() {
             } catch (_: Exception) {}
         }
         val e = v.episodeObj ?: return
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
             try {
                 val sr = repo.series.value.firstOrNull { it.accountId == e.accountId && it.seriesId == v.seriesId } ?: return@launch
                 val eps = app.sideline.tv.data.Trakt.episodesOf(sr, 6 * 3600_000L)
@@ -731,7 +733,7 @@ class PlayerActivity : ComponentActivity() {
     private fun startCountdown() {
         val (e, _) = nextEp ?: return
         nextLabel = "S${e.season} E${e.number} · ${e.title}"
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
             for (sec in 10 downTo 1) { if (nextLabel == null) return@launch; nextIn = sec; delay(1000) }
             if (nextLabel != null) playNext()
         }
@@ -760,7 +762,14 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------- remote ----------
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    // A key press that goes wrong is skipped and noted in the problem log instead of closing the app.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = try {
+        handleKey(event)
+    } catch (e: RuntimeException) {
+        app.sideline.tv.data.CrashLog.skipped(e, "remote key (player)"); true
+    }
+
+    private fun handleKey(event: KeyEvent): Boolean {
         if (!::player.isInitialized) return super.dispatchKeyEvent(event)
         // Menu on a game channel: press = stats on/off, hold = other games.
         if (event.keyCode == KeyEvent.KEYCODE_MENU && live && !catchUp && curGame != null && !gamesPanel && !channelPanel &&
@@ -918,13 +927,13 @@ class PlayerActivity : ComponentActivity() {
     private fun showInfoBriefly() {
         showInfo = true
         infoJob?.cancel()
-        infoJob = lifecycleScope.launch { delay(5_000); if (player.playWhenReady && pausedAt == null) showInfo = false }
+        infoJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(5_000); if (player.playWhenReady && pausedAt == null) showInfo = false }
     }
 
     private fun flash(msg: String) {
         toast = msg
         toastJob?.cancel()
-        toastJob = lifecycleScope.launch { delay(4_000); toast = null }
+        toastJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(4_000); toast = null }
     }
 
     // ---------- keep the screensaver away while playing ----------
@@ -1042,7 +1051,7 @@ class PlayerActivity : ComponentActivity() {
 
     @Composable
     private fun PositionTicker() {
-        LaunchedEffect(Unit) {
+        SafeEffect(Unit) {
             while (true) {
                 position = player.currentPosition
                 duration = player.duration.coerceAtLeast(0)
@@ -1247,7 +1256,7 @@ class PlayerActivity : ComponentActivity() {
         }
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         val curFocus = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
+        SafeEffect(Unit) {
             val i = list.indexOfFirst { it.key == cur?.key }
             if (i > 0) listState.scrollToItem((i - 2).coerceAtLeast(0))
             delay(200)
@@ -1300,7 +1309,7 @@ class PlayerActivity : ComponentActivity() {
     @Composable
     private fun PanelChannelRow(c: Channel, playing: Boolean, fav: Boolean, modifier: Modifier, onClick: () -> Unit, onMenu: () -> Unit) {
         var now by remember(c.key) { mutableStateOf<EpgItem?>(null) }
-        LaunchedEffect(c.key) {
+        SafeEffect(c.key) {
             delay(150) // let fast scrolling skip rows
             val t = System.currentTimeMillis() / 1000
             now = repo.epgCached(c).firstOrNull { t in it.start until it.end }
@@ -1340,7 +1349,7 @@ class PlayerActivity : ComponentActivity() {
         val games = board.values.flatten().distinctBy { it.id }
             .filter { it.isLive || (it.state == "pre" && it.startMillis in 1..soon) || it.id in pinned }
             .sortedWith(compareBy({ it.id !in pinned }, { !SidelineApp.scores.isWatched(it) }, { !it.isLive }, { it.startMillis }))
-        LaunchedEffect(Unit) { SidelineApp.scores.refreshNow(); delay(250); try { first.requestFocus() } catch (_: Exception) {} }
+        SafeEffect(Unit) { SidelineApp.scores.refreshNow(); delay(250); try { first.requestFocus() } catch (_: Exception) {} }
 
         TvDialog({ gamesPanel = false }, dim = false) {
             androidx.compose.runtime.CompositionLocalProvider(app.sideline.tv.ui.LocalPanelAlpha provides panelAlpha()) {
@@ -1386,9 +1395,9 @@ class PlayerActivity : ComponentActivity() {
         var status by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
         val first = remember { FocusRequester() }
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val scope = app.sideline.tv.ui.rememberSafeScope()
         val textOn = !player.trackSelectionParameters.disabledTrackTypes.contains(MC.TRACK_TYPE_TEXT)
-        LaunchedEffect(Unit) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
+        SafeEffect(Unit) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
         TvDialog({ subsPanel = false }, dim = false) {
             androidx.compose.runtime.CompositionLocalProvider(app.sideline.tv.ui.LocalPanelAlpha provides panelAlpha()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
@@ -1446,7 +1455,7 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         // Tracks can change after an online subtitle is attached.
-        LaunchedEffect(player.currentTracks) { tracks = textTracks() }
+        SafeEffect(player.currentTracks) { tracks = textTracks() }
     }
 
     @Composable

@@ -35,7 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.onFocusChanged
@@ -112,12 +112,12 @@ private fun <T> VodBrowser(
     }
 
     // Worked out off the main thread so the remote stays responsive with big libraries; search waits for a pause in typing.
-    LaunchedEffect(Unit) { if (app.sideline.tv.data.Tmdb.configured) app.sideline.tv.data.TmdbApi.genres() }
+    SafeEffect(Unit) { if (app.sideline.tv.data.Tmdb.configured) app.sideline.tv.data.TmdbApi.genres() }
     val watch by prefs.watchlist.collectAsState()
     val watchCount = remember(watch) { watch.count { it.startsWith("$kind:") } }
     val sortId = prefs.sorts.collectAsState().value[kind] ?: "provider"
     var sorting by remember { mutableStateOf(false) }
-    val shown by produceState(initialValue = emptyList<T>(), selected, query, visibleAll, watch, sortId) {
+    val shown by produceSafe(initialValue = emptyList<T>(), selected, query, visibleAll, watch, sortId) {
         if (selected == FIND) delay(250)
         value = withContext(Dispatchers.Default) {
             val list = when (selected) {
@@ -144,7 +144,7 @@ private fun <T> VodBrowser(
         val entryReq = remember { FocusRequester() }
         val entryKey = remember { selected }
         LazyColumn(Modifier.width(232.dp).focusProperties {
-            enter = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Right && entryKey in setOf(WATCHLIST, FEATURED)) entryReq else FocusRequester.Default }
+            enter = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Right && entryKey in setOf(WATCHLIST, FEATURED)) entryReq.orDefault() else FocusRequester.Default }
         }, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
             if (featured != null) item { CategoryItem("Featured", selected == FEATURED,
                 modifier = if (entryKey == FEATURED) Modifier.focusRequester(entryReq) else Modifier) { selected = FEATURED } }
@@ -155,7 +155,7 @@ private fun <T> VodBrowser(
                 // OK always opens the search window (with the last search filled in);
                 // ▶ goes straight to the search bar on the right.
                 CategoryItem("Search", selected == FIND, selectOnFocus = false,
-                    modifier = Modifier.focusProperties { if (selected == FIND) right = searchBar }) {
+                    modifier = Modifier.focusProperties { if (selected == FIND) right = searchBar.orDefault() }) {
                     selected = FIND
                     searching = true
                 }
@@ -271,10 +271,10 @@ fun fmtLeft(ms: Long): String {
 /** TMDB picture and score for a library title (looked up once, then cached). */
 @Composable
 fun rememberTmdbArt(rawTitle: String, isTv: Boolean): app.sideline.tv.data.TmdbApi.Details? {
-    val art by produceState<app.sideline.tv.data.TmdbApi.Details?>(null, rawTitle, isTv) {
-        if (!app.sideline.tv.data.Tmdb.configured || rawTitle.isBlank()) return@produceState
+    val art by produceSafe<app.sideline.tv.data.TmdbApi.Details?>(null, rawTitle, isTv) {
+        if (!app.sideline.tv.data.Tmdb.configured || rawTitle.isBlank()) return@produceSafe
         val (clean, year) = MovieInfoService.cleanTitle(rawTitle)
-        val id = app.sideline.tv.data.TmdbApi.findId(clean, year, isTv) ?: return@produceState
+        val id = app.sideline.tv.data.TmdbApi.findId(clean, year, isTv) ?: return@produceSafe
         value = app.sideline.tv.data.TmdbApi.details(id, isTv)
     }
     return art
@@ -317,14 +317,14 @@ private fun DetailSheet(image: String?, onDismiss: () -> Unit, content: @Composa
 fun MovieSheet(m: Movie, onDismiss: () -> Unit) {
     // With TMDB set up, movies open the full title page (cast, trailer, more like this, Trakt).
     if (app.sideline.tv.data.Tmdb.configured) {
-        LaunchedEffect(m.key) { Pages.movie(m); onDismiss() }
+        SafeEffect(m.key) { Pages.movie(m); onDismiss() }
         return
     }
     val ctx = LocalContext.current
     var info by remember { mutableStateOf<MovieInfo?>(null) }
     val play = remember { FocusRequester() }
-    LaunchedEffect(m.key) { info = MovieInfoService.get(m) }
-    LaunchedEffect(Unit) {
+    SafeEffect(m.key) { info = MovieInfoService.get(m) }
+    SafeEffect(Unit) {
         delay(200)
         try { play.requestFocus() } catch (_: Exception) {}
     }
@@ -393,14 +393,14 @@ fun SeriesScreen() {
 @Composable
 fun SeriesSheet(s: Series, onDismiss: () -> Unit) {
     if (app.sideline.tv.data.Tmdb.configured) {
-        LaunchedEffect(s.seriesId, s.accountId) { Pages.series(s); onDismiss() }
+        SafeEffect(s.seriesId, s.accountId) { Pages.series(s); onDismiss() }
         return
     }
     val ctx = LocalContext.current
     var episodes by remember { mutableStateOf<List<Episode>?>(null) }
     var season by remember { mutableStateOf(1) }
     var rating by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(s.seriesId) {
+    SafeEffect(s.seriesId) {
         val client = SidelineApp.repo.client(s.accountId)
         val eps = try { client?.episodes(s.seriesId) } catch (e: Exception) { null } ?: emptyList()
         episodes = eps
@@ -460,7 +460,7 @@ fun RatingBadge(text: String) {
 @Composable
 fun ratingBadge(title: String, type: String, providerRating: String?): String? {
     val clean = remember(title) { MovieInfoService.cleanTitle(title) }
-    val imdb by produceState(initialValue = app.sideline.tv.data.Omdb.cached(clean.first, type), clean) {
+    val imdb by produceSafe(initialValue = app.sideline.tv.data.Omdb.cached(clean.first, type), clean) {
         if (value == null) value = app.sideline.tv.data.Omdb.rating(clean.first, type, if (type == "movie") clean.second else null)
     }
     return when {
@@ -491,8 +491,8 @@ private fun FeaturedMovies(movies: List<Movie>, onOpen: (Movie) -> Unit) {
     val status by app.sideline.tv.data.Discover.status.collectAsState()
     val series by SidelineApp.repo.series.collectAsState()
     val forYou by app.sideline.tv.data.ForYou.rows.collectAsState()
-    LaunchedEffect(Unit) { app.sideline.tv.data.Discover.load(); app.sideline.tv.data.ForYou.load() }
-    val rows by produceState<List<app.sideline.tv.data.Discover.Row>?>(null, raw, movies, series, forYou) {
+    SafeEffect(Unit) { app.sideline.tv.data.Discover.load(); app.sideline.tv.data.ForYou.load() }
+    val rows by produceSafe<List<app.sideline.tv.data.Discover.Row>?>(null, raw, movies, series, forYou) {
         value = withContext(Dispatchers.Default) {
             val movieLists = forYou.filter { (_, t) -> t.none { it.isTv } } + raw.filter { (_, titles) -> titles.none { it.isTv } }
             app.sideline.tv.data.Discover.rows(movieLists, app.sideline.tv.data.Discover.indexFor(movies, series), onlyPlayable = true)
@@ -532,8 +532,8 @@ private fun FeaturedSeries(series: List<Series>, onOpen: (Series) -> Unit) {
     val status by app.sideline.tv.data.Discover.status.collectAsState()
     val movies by SidelineApp.repo.movies.collectAsState()
     val forYou by app.sideline.tv.data.ForYou.rows.collectAsState()
-    LaunchedEffect(Unit) { app.sideline.tv.data.Discover.load(); app.sideline.tv.data.ForYou.load() }
-    val rows by produceState<List<app.sideline.tv.data.Discover.Row>?>(null, raw, movies, series, forYou) {
+    SafeEffect(Unit) { app.sideline.tv.data.Discover.load(); app.sideline.tv.data.ForYou.load() }
+    val rows by produceSafe<List<app.sideline.tv.data.Discover.Row>?>(null, raw, movies, series, forYou) {
         value = withContext(Dispatchers.Default) {
             val tvLists = forYou.filter { (_, t) -> t.all { it.isTv } } + raw.map { (name, titles) -> name to titles.filter { it.isTv } }.filter { it.second.isNotEmpty() }
             app.sideline.tv.data.Discover.rows(tvLists, app.sideline.tv.data.Discover.indexFor(movies, series), onlyPlayable = true)

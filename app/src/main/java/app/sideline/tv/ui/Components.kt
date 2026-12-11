@@ -43,7 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
@@ -305,8 +305,8 @@ private fun GridPoster(
     val hasYearInTitle = Regex("\\((19|20)\\d{2}\\)\\s*$").containsMatchIn(title)
     val name = if (kind != null) clean.first else if (hasYearInTitle) title.replace(Regex("\\s*\\((19|20)\\d{2}\\)\\s*$"), "") else title
     val year = clean.second ?: Regex("\\((19|20)\\d{2}\\)").find(title)?.value?.trim('(', ')')
-    val hq by produceState<String?>(app.sideline.tv.data.TmdbApi.cachedPoster(clean.first, clean.second, kind == "series"), title, kind) {
-        if (kind == null || value != null || !app.sideline.tv.data.Tmdb.configured) return@produceState
+    val hq by produceSafe<String?>(app.sideline.tv.data.TmdbApi.cachedPoster(clean.first, clean.second, kind == "series"), title, kind) {
+        if (kind == null || value != null || !app.sideline.tv.data.Tmdb.configured) return@produceSafe
         delay(450)   // only for tiles you stop on or scroll past slowly
         value = app.sideline.tv.data.TmdbApi.poster(clean.first, clean.second, kind == "series")
     }
@@ -314,7 +314,7 @@ private fun GridPoster(
     var focused by remember { mutableStateOf(false) }
     // When selected, scroll so the whole tile shows: poster AND the title, year and genre underneath.
     val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = app.sideline.tv.ui.rememberSafeScope()
     Column(modifier.fillMaxWidth().bringIntoViewRequester(bring)) {
         FocusCard(onClick = onClick, onFocus = {
             focused = true; onFocus?.invoke()
@@ -345,7 +345,7 @@ fun ScorePopupHost(modifier: Modifier = Modifier, skipStarts: Boolean = false) {
     var current by remember { mutableStateOf<ScoreAlert?>(null) }
     var visible by remember { mutableStateOf(false) }
     val spoilerFree by SidelineApp.prefs.spoilerFree.collectAsState()
-    LaunchedEffect(Unit) {
+    SafeEffect(Unit) {
         SidelineApp.scores.alerts.collect { a ->
             if (skipStarts && (a.kind == AlertKind.STARTED || a.kind == AlertKind.STARTING_SOON)) return@collect
             current = a
@@ -420,12 +420,14 @@ fun TvDialog(onDismiss: () -> Unit, dim: Boolean = true, content: @Composable ()
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        if (!dim) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        val window = ((view as? androidx.compose.ui.window.DialogWindowProvider)
+            ?: (view.parent as? androidx.compose.ui.window.DialogWindowProvider))?.window
+        androidx.compose.runtime.SideEffect {
+            // A key press that goes wrong in a pop-up is skipped and noted instead of closing the app.
+            try { window?.guardKeys() } catch (_: Exception) {}
             // Panels over video: don't darken the picture behind (the panel sets its own see-through level).
-            val view = androidx.compose.ui.platform.LocalView.current
-            val window = ((view as? androidx.compose.ui.window.DialogWindowProvider)
-                ?: (view.parent as? androidx.compose.ui.window.DialogWindowProvider))?.window
-            androidx.compose.runtime.SideEffect { window?.setDimAmount(0f) }
+            if (!dim) window?.setDimAmount(0f)
         }
         content()
     }
@@ -449,7 +451,7 @@ fun ConfirmHost() {
     val r = Confirm.req ?: return
     val yesFocus = remember(r) { FocusRequester() }
     val noFocus = remember(r) { FocusRequester() }
-    LaunchedEffect(r) {
+    SafeEffect(r) {
         delay(200)
         try { (if (r.destructive) noFocus else yesFocus).requestFocus() } catch (_: Exception) {}
     }
@@ -497,7 +499,7 @@ fun SearchDialog(
     var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(initial.length))) }
     val field = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) {
+    SafeEffect(Unit) {
         delay(250)
         try { field.requestFocus(); keyboard?.show() } catch (_: Exception) {}
     }
@@ -540,7 +542,7 @@ fun NewEpisodeHost() {
     val cur = list.firstOrNull() ?: return
     val play = remember(cur) { FocusRequester() }
     fun next() { app.sideline.tv.data.Trakt.dismissNewEpisodes() }
-    LaunchedEffect(cur) { delay(200); try { play.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(cur) { delay(200); try { play.requestFocus() } catch (_: Exception) {} }
     TvDialog({ next() }) {
         Box(Modifier.fillMaxSize().padding(36.dp), contentAlignment = Alignment.TopEnd) {
             Column(Modifier.width(500.dp).clip(RoundedCornerShape(16.dp)).background(C.Surface).border(2.dp, C.Accent, RoundedCornerShape(16.dp)).padding(20.dp)) {
@@ -567,12 +569,12 @@ fun ReminderHost() {
     var r by remember { mutableStateOf<app.sideline.tv.data.Reminder?>(null) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     // Only while this screen is in front; when the player is showing, it shows its own pop-up instead.
-    LaunchedEffect(lifecycle) {
+    SafeEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { SidelineApp.reminders.due.collect { r = it } }
     }
     val cur = r ?: return
     val watch = remember(cur) { FocusRequester() }
-    LaunchedEffect(cur) {
+    SafeEffect(cur) {
         delay(200); try { watch.requestFocus() } catch (_: Exception) {}
         delay(90_000); if (r == cur) r = null
     }
@@ -599,7 +601,7 @@ fun ReminderHost() {
 fun PairCodeHost() {
     val code by app.sideline.tv.data.PhoneRemote.pairCode.collectAsState()
     val c = code ?: return
-    LaunchedEffect(c) { delay(120_000); app.sideline.tv.data.PhoneRemote.dismissPairing() }
+    SafeEffect(c) { delay(120_000); app.sideline.tv.data.PhoneRemote.dismissPairing() }
     TvDialog({ app.sideline.tv.data.PhoneRemote.dismissPairing() }) {
         Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {

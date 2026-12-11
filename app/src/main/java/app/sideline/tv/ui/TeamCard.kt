@@ -11,7 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,8 +45,8 @@ private fun TeamCardDialog(l: League, r: StandRow, onDismiss: () -> Unit) {
     var info by remember(r.teamId) { mutableStateOf<TeamInfo.Info?>(null) }
     var open by remember { mutableStateOf<Game?>(null) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(r.teamId) { info = TeamInfo.load(l, r) }
-    LaunchedEffect(info != null) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(r.teamId) { info = TeamInfo.load(l, r) }
+    SafeEffect(info != null) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
     open?.let { g -> GameSheet(SidelineApp.scores.game(g.id) ?: g) { open = null }; return }
     val df = remember { java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()) }
     val tf = remember { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()) }

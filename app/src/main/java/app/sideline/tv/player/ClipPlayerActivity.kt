@@ -84,7 +84,14 @@ class ClipPlayerActivity : Activity() {
         label.postDelayed({ if (!view.isControllerFullyVisible) label.visibility = View.GONE }, 4000)
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    // A key press that goes wrong is skipped and noted in the problem log instead of closing the app.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = try {
+        handleKey(event)
+    } catch (e: RuntimeException) {
+        app.sideline.tv.data.CrashLog.skipped(e, "remote key (clip)"); true
+    }
+
+    private fun handleKey(event: KeyEvent): Boolean {
         val p = player
         if (p != null && event.action == KeyEvent.ACTION_DOWN && !view.isControllerFullyVisible) {
             when (event.keyCode) {

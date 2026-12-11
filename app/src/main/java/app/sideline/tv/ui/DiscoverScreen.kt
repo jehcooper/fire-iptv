@@ -61,10 +61,10 @@ fun DiscoverScreen(goTo: (Tab) -> Unit) {
     var openInfo by remember { mutableStateOf<Discover.Title?>(null) }
 
     val forYou by app.sideline.tv.data.ForYou.rows.collectAsState()
-    LaunchedEffect(tmdbKey) { Discover.load(); app.sideline.tv.data.ForYou.load() }
+    SafeEffect(tmdbKey) { Discover.load(); app.sideline.tv.data.ForYou.load() }
     // Matching against your library is done in the background (never on the screen's thread) and reused.
     // Your personal rows come first (only titles in your library), then what's trending and popular.
-    val rows by produceState(
+    val rows by produceSafe(
         initialValue = Discover.cachedIndex(movies, series)?.let { Discover.rows(forYou + raw, it, onlyPlayable) },
         raw, movies, series, onlyPlayable, forYou,
     ) {

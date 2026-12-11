@@ -43,10 +43,18 @@ object CrashLog {
         }
     }
 
+    /** A problem that was caught and skipped (a key press, a screen's data load, a button action). */
+    fun skipped(e: Throwable, where: String) = record(e, "Problem skipped (app kept running)", where)
+
     @Synchronized
     fun record(e: Throwable, kind: String, where: String) {
         if (!::file.isInitialized) return
         val trace = e.stackTraceToString().lines().take(28).joinToString("\n")
+        // The same problem again within a minute: don't fill the log with copies.
+        _entries.value.firstOrNull()?.let { last ->
+            if (last.kind == kind && last.text.lineSequence().firstOrNull() == trace.lineSequence().firstOrNull() &&
+                System.currentTimeMillis() - last.time < 60_000) return
+        }
         val entry = Entry(System.currentTimeMillis(), build, kind, where, trace)
         val list = (listOf(entry) + _entries.value).take(12)
         _entries.value = list

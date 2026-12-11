@@ -43,7 +43,7 @@ fun teamColor(hex: String?, fallback: Color): Color {
 @Composable
 fun rememberGamecast(g: Game): Gamecast? {
     var cast by remember(g.id) { mutableStateOf(GamecastService.cached(g)) }
-    LaunchedEffect(g.id) {
+    SafeEffect(g.id) {
         while (true) {
             GamecastService.load(g)?.let { cast = it }
             if (!g.isLive) break
@@ -76,7 +76,7 @@ fun GamecastView(g: Game, compact: Boolean = false, modifier: Modifier = Modifie
 /** Each team's league rank per stat (pro leagues and soccer), loaded in the background. */
 @Composable
 fun rememberTeamRanks(g: Game): Pair<app.sideline.tv.sports.TeamRanks.Ranks, app.sideline.tv.sports.TeamRanks.Ranks>? {
-    val r by produceState<Pair<app.sideline.tv.sports.TeamRanks.Ranks, app.sideline.tv.sports.TeamRanks.Ranks>?>(null, g.id) {
+    val r by produceSafe<Pair<app.sideline.tv.sports.TeamRanks.Ranks, app.sideline.tv.sports.TeamRanks.Ranks>?>(null, g.id) {
         value = try { app.sideline.tv.sports.TeamRanks.forGame(g) } catch (e: Exception) { null }
     }
     return r

@@ -218,7 +218,14 @@ class TrailerActivity : Activity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    // A key press that goes wrong is skipped and noted in the problem log instead of closing the app.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = try {
+        handleKey(event)
+    } catch (e: RuntimeException) {
+        app.sideline.tv.data.CrashLog.skipped(e, "remote key (trailer)"); true
+    }
+
+    private fun handleKey(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_UP) finish(); return true }
         if (page != null) { if (event.action == KeyEvent.ACTION_DOWN) showBar(); return super.dispatchKeyEvent(event) }
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)

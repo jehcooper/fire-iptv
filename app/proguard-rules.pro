@@ -6,3 +6,6 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+# Readable problem-log entries: keep real class/method names and file:line numbers in crash traces.
+-dontobfuscate
+-keepattributes SourceFile,LineNumberTable

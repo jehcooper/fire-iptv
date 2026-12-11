@@ -58,7 +58,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import java.util.UUID
 
 @Composable
@@ -73,7 +73,7 @@ fun SettingsScreen() {
     var teamsFor by remember { mutableStateOf<String?>(null) }
     val confs by SidelineApp.scores.conferences.collectAsState()
     val favConfs by prefs.favConferences.collectAsState()
-    LaunchedEffect(Unit) { SidelineApp.scores.loadConferences() }
+    SafeEffect(Unit) { SidelineApp.scores.loadConferences() }
     val subsOn by prefs.subsOn.collectAsState()
     val subsLang by prefs.subsLang.collectAsState()
     val osKey by prefs.osKey.collectAsState()
@@ -90,7 +90,7 @@ fun SettingsScreen() {
     var backupOpen by remember { mutableStateOf(false) }
     var phoneOpen by remember { mutableStateOf(false) }
     val status by SidelineApp.repo.accountStatus.collectAsState()
-    LaunchedEffect(Unit) { SidelineApp.repo.checkAccounts() }
+    SafeEffect(Unit) { SidelineApp.repo.checkAccounts() }
     var speedTest by remember { mutableStateOf(false) }
     var leagueOptsFor by remember { mutableStateOf<String?>(null) }
     val omdbKey by prefs.omdbKey.collectAsState()
@@ -576,9 +576,9 @@ private fun AccountEditor(start: Account, isNew: Boolean, onDone: () -> Unit) {
     var a by remember { mutableStateOf(start) }
     var status by remember { mutableStateOf<AccountStatus?>(null) }
     var testing by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     val firstField = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(200); try { firstField.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { firstField.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
 
     Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.96f)), contentAlignment = Alignment.Center) {
@@ -656,7 +656,7 @@ private fun TeamPicker(leagueId: String, onDone: () -> Unit) {
     val fav by prefs.favTeams.collectAsState()
     val league = Leagues.byId(leagueId)
     val confs by SidelineApp.scores.conferences.collectAsState()
-    LaunchedEffect(leagueId) { SidelineApp.scores.loadTeams(leagueId) }
+    SafeEffect(leagueId) { SidelineApp.scores.loadTeams(leagueId) }
     TvDialog(onDone) {
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 32.dp)) {
@@ -709,7 +709,7 @@ private fun OpenSubtitlesEditor(onDone: () -> Unit) {
     var user by remember { mutableStateOf(prefs.osUser.value) }
     var pass by remember { mutableStateOf(prefs.osPass.value) }
     val firstField = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(200); try { firstField.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { firstField.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
         Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.96f)), contentAlignment = Alignment.Center) {
             LazyColumn(
@@ -747,7 +747,7 @@ private fun CategoryManager(kind: String, onDone: () -> Unit) {
         else -> repo.seriesCategories
     }.collectAsState()
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
         Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.97f))) {
             Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 32.dp)) {
@@ -785,7 +785,7 @@ private fun CategoryManager(kind: String, onDone: () -> Unit) {
 private fun KeyEditor(title: String, help: String, label: String, current: String, save: (String) -> Unit, onDone: () -> Unit) {
     var key by remember { mutableStateOf(current) }
     val firstField = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(200); try { firstField.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { firstField.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
         Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.96f)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(720.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -836,7 +836,7 @@ private fun BackupDialog(setup: Boolean = false, onDone: () -> Unit) {
         address = app.sideline.tv.data.Backup.start(ctx, setup)
         onDispose { app.sideline.tv.data.Backup.stop() }
     }
-    LaunchedEffect(Unit) { delay(200); try { close.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { close.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
         Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.97f)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(760.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -874,14 +874,14 @@ private fun SpeedTestDialog(onDone: () -> Unit) {
     val progress by app.sideline.tv.data.SpeedTest.progress.collectAsState()
     var result by remember { mutableStateOf<app.sideline.tv.data.SpeedTest.Result?>(null) }
     val close = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
+    SafeEffect(Unit) {
         // Test the channel you watch most: most recent, else first favourite, else any.
         val repo = SidelineApp.repo
         val ch = SidelineApp.prefs.recentChannels.value.firstNotNullOfOrNull { repo.channel(it) }
             ?: SidelineApp.prefs.orderedFavs().firstNotNullOfOrNull { repo.channel(it) }
         result = app.sideline.tv.data.SpeedTest.run(ctx, ch)
     }
-    LaunchedEffect(Unit) { delay(200); try { close.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { close.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
         Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.97f)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(820.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(28.dp)) {
@@ -949,7 +949,7 @@ private fun LeagueOptionsDialog(leagueId: String, onDone: () -> Unit) {
     val opts by prefs.leagueOpts.collectAsState()
     val l = Leagues.byId(leagueId)
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
         Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.96f)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(620.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -981,14 +981,14 @@ private fun TraktLoginDialog(onDone: () -> Unit) {
     var result by remember { mutableStateOf<String?>(null) }
     val status by app.sideline.tv.data.Trakt.status.collectAsState()
     val close = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
+    SafeEffect(Unit) {
         val dc = app.sideline.tv.data.Trakt.startSignIn()
         if (dc == null) { result = app.sideline.tv.data.Trakt.status.value.ifBlank { "Couldn't start sign-in. Check the Client ID." }; return@LaunchedEffect }
         code = dc
         result = if (app.sideline.tv.data.Trakt.waitForSignIn(dc)) "✓ Connected to Trakt. Your watchlist and progress will sync in a minute."
             else app.sideline.tv.data.Trakt.status.value.ifBlank { "The code expired or was refused. Try again." }
     }
-    LaunchedEffect(Unit) { delay(200); try { close.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { close.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
         Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.97f)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(760.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1072,7 +1072,7 @@ private fun FontCard(f: FontChoice, selected: Boolean, onClick: () -> Unit) {
 private fun ProblemLogDialog(onDismiss: () -> Unit) {
     val entries by app.sideline.tv.data.CrashLog.entries.collectAsState()
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { kotlinx.coroutines.delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(980.dp).fillMaxHeight(0.92f).background(C.Surface, RoundedCornerShape(16.dp)).padding(22.dp)) {

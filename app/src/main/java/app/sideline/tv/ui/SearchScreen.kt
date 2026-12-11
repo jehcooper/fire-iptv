@@ -62,16 +62,16 @@ fun SearchScreen() {
     val movies by SidelineApp.repo.movies.collectAsState()
     val series by SidelineApp.repo.series.collectAsState()
 
-    val genres by produceState<List<TmdbApi.Genre>>(emptyList()) { if (Tmdb.configured) value = TmdbApi.genres() }
-    val results by produceState<Results?>(null, query, index != null) {
+    val genres by produceSafe<List<TmdbApi.Genre>>(emptyList()) { if (Tmdb.configured) value = TmdbApi.genres() }
+    val results by produceSafe<Results?>(null, query, index != null) {
         value = null
         val q = query.trim()
-        if (q.length < 2) return@produceState
+        if (q.length < 2) return@produceSafe
         val n = Discover.norm(q)
         val lib = withContext(Dispatchers.Default) {
             (movies.filter { Discover.norm(it.name).contains(n) }.take(30) + series.filter { Discover.norm(it.name).contains(n) }.take(30))
         }
-        if (!Tmdb.configured) { value = Results(lib, emptyList(), emptyList(), emptyList(), emptyList(), null); return@produceState }
+        if (!Tmdb.configured) { value = Results(lib, emptyList(), emptyList(), emptyList(), emptyList(), null); return@produceSafe }
         value = try {
             coroutineScope {
                 val a = async { TmdbApi.search(q) }

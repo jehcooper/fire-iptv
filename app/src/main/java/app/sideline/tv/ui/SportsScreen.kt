@@ -44,7 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -125,13 +125,13 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     var shownId by remember { mutableStateOf<String?>(null) }
     var openGame by remember { mutableStateOf<Game?>(null) }
     val detailsFirst = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     // Wait until the highlight settles before loading details, so scrolling stays smooth.
-    LaunchedEffect(focusedId) { delay(350); if (focusedId != null) shownId = focusedId }
+    SafeEffect(focusedId) { delay(350); if (focusedId != null) shownId = focusedId }
 
     BackHandler(enabled = tables != null) { tables = null }
     // Event channels ("NHL 03: Flames at Senators") are renamed daily, so use a fresh channel list.
-    LaunchedEffect(Unit) { SidelineApp.repo.refreshLiveIfOlder(60 * 60_000L) }
+    SafeEffect(Unit) { SidelineApp.repo.refreshLiveIfOlder(60 * 60_000L) }
 
     val all = remember(board) { board.values.flatten().distinctBy { it.id } }
     // League tables give each team's position "(3)"; downloaded in the background, cached 15 minutes.
@@ -139,7 +139,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     val tableLeagues = remember(all) {
         all.mapNotNull { Leagues.byId(it.leagueId) }.filter { it.kind == LeagueKind.TEAM }.map { it.baseId }.distinct()
     }
-    LaunchedEffect(tableLeagues) {
+    SafeEffect(tableLeagues) {
         tableLeagues.forEach { id -> Leagues.byId(id)?.let { Standings.official(it) }; standTick++ }
     }
 
@@ -333,7 +333,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
     var detail by remember(game.id) { mutableStateOf<app.sideline.tv.sports.GameDetail?>(null) }
     val cast = rememberGamecast(SidelineApp.scores.game(game.id) ?: game)
     val ranks = rememberTeamRanks(game)
-    LaunchedEffect(game.id) {
+    SafeEffect(game.id) {
         if (game.state == "pre") return@LaunchedEffect
         while (true) {
             app.sideline.tv.sports.GameDetails.load(SidelineApp.scores.game(game.id) ?: game)?.let { detail = it }
@@ -403,7 +403,7 @@ internal fun PickDialog(title: String, options: List<Pair<String, String>>, sele
     val first = remember { FocusRequester() }
     val start = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(440.dp).fillMaxHeight(0.85f).clip(RoundedCornerShape(16.dp)).background(C.Surface).padding(18.dp)) {
@@ -429,7 +429,7 @@ internal fun PickDialog(title: String, options: List<Pair<String, String>>, sele
 private fun TablesView(leagueId: String, favIds: Set<String>) {
     var groups by remember(leagueId) { mutableStateOf<List<StandGroup>?>(null) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(leagueId) {
+    SafeEffect(leagueId) {
         val l = Leagues.byId(leagueId) ?: return@LaunchedEffect
         while (true) {
             val off = Standings.official(l)
@@ -450,7 +450,7 @@ private fun TablesView(leagueId: String, favIds: Set<String>) {
                 entries.indexOfFirst { e -> e.third?.teamId?.let { it in favIds } == true }.takeIf { it >= 0 } ?: entries.indexOfFirst { it.third != null }.coerceAtLeast(0)
             }
             val state = rememberLazyListState(initialFirstVisibleItemIndex = (target - 4).coerceAtLeast(0))
-            LaunchedEffect(leagueId) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
+            SafeEffect(leagueId) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
             LazyColumn(state = state, modifier = Modifier.width(760.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp),
                 contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
                 itemsIndexed(entries, key = { _, e -> "${e.first}-${e.third?.teamId ?: "h"}" }) { idx, (gi, i, r) ->
@@ -483,7 +483,7 @@ fun liveGame(game: Game): Game {
 fun rememberMatches(game: Game): List<ChannelMatch>? {
     val updates by GameMatcher.updates.collectAsState()
     var quick by remember(game.id) { mutableStateOf<List<ChannelMatch>?>(null) }
-    LaunchedEffect(game.id) {
+    SafeEffect(game.id) {
         if (GameMatcher.cached(game.id) == null) {
             quick = GameMatcher.quick(game, SidelineApp.repo)
             GameMatcher.prefetch(listOf(game), SidelineApp.repo)
@@ -551,16 +551,16 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
     val ranks = rememberTeamRanks(game)
 
     // Keep the clock, score and game detail fresh while this panel is open.
-    LaunchedEffect(game.id) {
+    SafeEffect(game.id) {
         while (true) { SidelineApp.scores.refreshNow(); delay(15_000) }
     }
-    LaunchedEffect(game.id) {
+    SafeEffect(game.id) {
         while (true) {
             app.sideline.tv.sports.GameDetails.load(SidelineApp.scores.game(game.id) ?: game)?.let { detail = it }
             delay(if ((SidelineApp.scores.game(game.id) ?: game).isLive) 30_000 else 5 * 60_000)
         }
     }
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
 
     TvDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.CenterEnd) {
@@ -668,7 +668,7 @@ private fun PeriodTable(title: String, headers: List<String>, lines: List<Triple
 @Composable
 fun RecapChip(game: Game, compact: Boolean = false) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     var msg by remember(game.id) { mutableStateOf<String?>(null) }
     var busy by remember(game.id) { mutableStateOf(false) }
     var list by remember(game.id) { mutableStateOf<List<app.sideline.tv.data.Recaps.Video>?>(null) }
@@ -697,7 +697,7 @@ fun RecapChip(game: Game, compact: Boolean = false) {
 @Composable
 private fun ClipBlock(title: String, rows: List<Pair<String, app.sideline.tv.sports.Clip>>) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     var msg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(-1) }
     var choose by remember { mutableStateOf<Pair<String, List<app.sideline.tv.data.Recaps.Video>>?>(null) }
@@ -745,11 +745,11 @@ private fun ClipBlock(title: String, rows: List<Pair<String, app.sideline.tv.spo
 @Composable
 fun VideoListDialog(title: String, vids: List<app.sideline.tv.data.Recaps.Video>, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     var busyId by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(680.dp).clip(RoundedCornerShape(16.dp)).background(C.Surface).padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

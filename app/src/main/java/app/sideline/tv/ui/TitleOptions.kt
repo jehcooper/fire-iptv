@@ -26,7 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -83,14 +83,14 @@ fun TitleOptionsHost() {
     val knownIds by prefs.tmdbIds.collectAsState()
 
     // TMDB id and details (for the trailer and Trakt), looked up in the background.
-    val tmdbId by produceState(t.tmdb?.tmdbId ?: libKey?.let { knownIds[it] }, t) {
-        if (value != null || !app.sideline.tv.data.Tmdb.configured) return@produceState
+    val tmdbId by produceSafe(t.tmdb?.tmdbId ?: libKey?.let { knownIds[it] }, t) {
+        if (value != null || !app.sideline.tv.data.Tmdb.configured) return@produceSafe
         val (clean, year) = MovieInfoService.cleanTitle(rawName)
         value = TmdbApi.findId(clean, movie?.year?.toString() ?: year, isTv)
     }
-    LaunchedEffect(tmdbId, libKey) { val id = tmdbId; if (id != null && libKey != null) prefs.rememberTmdbId(libKey, id) }
-    val details by produceState<TmdbApi.Details?>(null, tmdbId) { tmdbId?.let { value = TmdbApi.details(it, isTv) } }
-    val lookedUp by produceState(false, tmdbId) { delay(if (tmdbId == null) 5000 else 8000); value = true }
+    SafeEffect(tmdbId, libKey) { val id = tmdbId; if (id != null && libKey != null) prefs.rememberTmdbId(libKey, id) }
+    val details by produceSafe<TmdbApi.Details?>(null, tmdbId) { tmdbId?.let { value = TmdbApi.details(it, isTv) } }
+    val lookedUp by produceSafe(false, tmdbId) { delay(if (tmdbId == null) 5000 else 8000); value = true }
 
     val watch by prefs.watchlist.collectAsState()
     val favSeries by prefs.favSeries.collectAsState()
@@ -159,7 +159,7 @@ fun TitleOptionsHost() {
     }
 
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
+    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
     TvDialog({ close() }) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
             Row(Modifier.width(640.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(22.dp)) {
