@@ -204,6 +204,8 @@ class PlayerActivity : ComponentActivity() {
                 out.add(TextRenderer(output, outputLooper).apply { experimentalSetLegacyDecodingEnabled(true) })
             }
         }
+        // If the stick's first choice of video decoder won't start, try the next one instead of failing.
+        renderers.setEnableDecoderFallback(true)
         // Big enough buffer to hold about 5 minutes of a paused live channel (the fallback for pausing when the
         // 30-minute saved copy isn't running): up to 160 MB, but never more than 30% of the memory Android lets
         // the app use, so a big buffer can't run the stick out of memory (that closes the app).

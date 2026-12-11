@@ -44,6 +44,37 @@ class TrailerActivity : Activity() {
     }
 
     private lateinit var web: WebView
+    private lateinit var rootView: FrameLayout
+    /** A video the page put into full screen (shown on top of everything; it's black without this). */
+    private var fullView: View? = null
+    private var fullCallback: WebChromeClient.CustomViewCallback? = null
+
+    /**
+     * When a page puts its video into full screen, the web viewer hands over a separate view for the picture.
+     * It must be added to the screen, otherwise the sound plays over a black picture.
+     */
+    private inner class Chrome : WebChromeClient() {
+        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+            if (view == null) return
+            if (fullView != null) { callback?.onCustomViewHidden(); return }
+            fullView = view; fullCallback = callback
+            view.setBackgroundColor(Color.BLACK)
+            rootView.addView(view, FrameLayout.LayoutParams(-1, -1))
+            bar.bringToFront()
+        }
+        override fun onHideCustomView() { leaveFullScreen() }
+        /** A plain black poster (the default can be a grey play icon, or nothing on some sticks). */
+        override fun getDefaultVideoPoster(): android.graphics.Bitmap =
+            android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
+    }
+
+    private fun leaveFullScreen() {
+        val v = fullView ?: return
+        fullView = null
+        try { rootView.removeView(v) } catch (_: Exception) {}
+        try { fullCallback?.onCustomViewHidden() } catch (_: Exception) {}
+        fullCallback = null
+    }
     private lateinit var bar: LinearLayout
     private lateinit var titleView: TextView
     private lateinit var timeView: TextView
@@ -88,9 +119,10 @@ class TrailerActivity : Activity() {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.loadWithOverviewMode = true
             settings.useWideViewPort = true
-            webChromeClient = WebChromeClient()
+            webChromeClient = Chrome()
             webViewClient = WebViewClient()
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // No setLayerType here: drawing the web viewer into its own layer is a known cause of
+            // "sound but black picture" on Fire TV, because the video is shown on a separate surface.
             isFocusable = page != null
             isFocusableInTouchMode = page != null
             addJavascriptInterface(Bridge(), "Cooper")
@@ -102,7 +134,7 @@ class TrailerActivity : Activity() {
         }
         val hint = TextView(this).apply {
             setTextColor(0xFFAAAAAA.toInt()); textSize = 13f
-            text = if (page != null) "Back to close" else "OK pause / play · ◀ ▶ 10 s · ▲▼ other videos · Back to close"
+            text = if (page != null) "Back to close" else "OK pause / play · ◀ ▶ 10 s · ▲▼ other videos · ≡ open in YouTube app · Back to close"
         }
         bar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -116,6 +148,7 @@ class TrailerActivity : Activity() {
             addView(row)
         }
         val root = FrameLayout(this)
+        rootView = root
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
         root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
@@ -233,6 +266,8 @@ class TrailerActivity : Activity() {
 
     private fun handleKey(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_UP) finish(); return true }
+        // ≡ : open this video in the YouTube app instead (if it's installed).
+        if (event.keyCode == KeyEvent.KEYCODE_MENU && page == null) { if (event.action == KeyEvent.ACTION_UP) openInYouTubeApp(); return true }
         if (page != null) { if (event.action == KeyEvent.ACTION_DOWN) showBar(); return super.dispatchKeyEvent(event) }
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         when (event.keyCode) {
@@ -247,7 +282,32 @@ class TrailerActivity : Activity() {
         return true
     }
 
+    private fun openInYouTubeApp() {
+        val id = keys.getOrNull(index) ?: return
+        val uri = android.net.Uri.parse("https://www.youtube.com/watch?v=$id")
+        // Fire TV's YouTube app first; failing that, whatever the stick offers for YouTube links.
+        val tries = listOf(Intent(Intent.ACTION_VIEW, uri).setPackage("com.amazon.firetv.youtube"), Intent(Intent.ACTION_VIEW, uri))
+        for (i in tries) {
+            try { startActivity(i); finish(); return } catch (_: android.content.ActivityNotFoundException) {} catch (e: Exception) {
+                app.sideline.tv.data.CrashLog.skipped(e, "opening the YouTube app")
+            }
+        }
+        Toast.makeText(this, "The YouTube app isn't installed on this Fire TV.", Toast.LENGTH_LONG).show()
+    }
+
+    // Home button: stop the sound (and the page) while you're away; carry on when you're back.
+    override fun onPause() {
+        super.onPause()
+        if (::web.isInitialized) { if (page == null) web.evaluateJavascript("try{player.pauseVideo()}catch(x){}", null); web.onPause() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::web.isInitialized) web.onResume()
+    }
+
     override fun onDestroy() {
+        leaveFullScreen()
         if (::web.isInitialized) { web.removeCallbacks(ticker); web.removeCallbacks(watchdog); web.loadUrl("about:blank"); web.destroy() }
         super.onDestroy()
     }

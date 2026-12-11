@@ -43,6 +43,20 @@ object CrashLog {
         }
     }
 
+    /** A plain note (no crash), e.g. what the player saw when a video had sound but no picture. */
+    @Synchronized
+    fun note(kind: String, where: String, text: String) {
+        if (!::file.isInitialized) return
+        save((listOf(Entry(System.currentTimeMillis(), build, kind, where, text)) + _entries.value).take(12))
+    }
+
+    private fun save(list: List<Entry>) {
+        _entries.value = list
+        try {
+            file.writeText(list.joinToString(SEP) { "${it.time}|${it.build}|${it.kind}|${it.where}\n${it.text}" })
+        } catch (_: Exception) {}
+    }
+
     /** A problem that was caught and skipped (a key press, a screen's data load, a button action). */
     fun skipped(e: Throwable, where: String) = record(e, "Problem skipped (app kept running)", where)
 
@@ -56,11 +70,7 @@ object CrashLog {
                 System.currentTimeMillis() - last.time < 60_000) return
         }
         val entry = Entry(System.currentTimeMillis(), build, kind, where, trace)
-        val list = (listOf(entry) + _entries.value).take(12)
-        _entries.value = list
-        try {
-            file.writeText(list.joinToString(SEP) { "${it.time}|${it.build}|${it.kind}|${it.where}\n${it.text}" })
-        } catch (_: Exception) {}
+        save((listOf(entry) + _entries.value).take(12))
     }
 
     private fun load(): List<Entry> = try {
