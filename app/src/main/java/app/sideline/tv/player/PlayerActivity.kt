@@ -1,5 +1,7 @@
 package app.sideline.tv.player
 
+import app.sideline.tv.ui.fracIn
+
 import app.sideline.tv.ui.SafeEffect
 
 import android.os.Bundle
@@ -986,7 +988,7 @@ class PlayerActivity : ComponentActivity() {
     private var traktStarted = false
     private fun traktFraction(): Float {
         val d = player.duration
-        return if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
+        return if (d > 0) (player.currentPosition.toFloat() / d).fracIn(0f, 1f) else 0f
     }
     private fun traktScrobble(action: String) {
         val v = vodItem ?: return
@@ -1104,7 +1106,7 @@ class PlayerActivity : ComponentActivity() {
                         val next = now?.let { epg.getOrNull(epg.indexOf(it) + 1) }
                         if (now != null) {
                             Text("${timeOf(now.start * 1000)} – ${timeOf(now.end * 1000)}   ${now.title}", color = C.Text, fontSize = 17.sp, maxLines = 1)
-                            val frac = ((System.currentTimeMillis() / 1000 - now.start).toFloat() / (now.end - now.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val frac = ((System.currentTimeMillis() / 1000 - now.start).toFloat() / (now.end - now.start).coerceAtLeast(1)).fracIn(0f, 1f)
                             ProgressBar(frac)
                         }
                         if (next != null) Text("Next  ${timeOf(next.start * 1000)}  ${next.title}", color = C.Muted, fontSize = 15.sp, maxLines = 1)
@@ -1339,7 +1341,7 @@ class PlayerActivity : ComponentActivity() {
                     val p = now
                     if (p != null) {
                         Text(p.title, color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val frac = ((System.currentTimeMillis() / 1000 - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val frac = ((System.currentTimeMillis() / 1000 - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)).fracIn(0f, 1f)
                         Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(2.dp).background(C.Surface2)) {
                             Box(Modifier.fillMaxWidth(frac).height(2.dp).background(C.Accent))
                         }
@@ -1422,7 +1424,7 @@ class PlayerActivity : ComponentActivity() {
                             })
                         }
                         if (tracks.isNotEmpty()) item { Text("In this file", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
-                        items((tracks).distinctBy { it.group.mediaTrackGroup.id + it.label }, key = { it.group.mediaTrackGroup.id + it.label }) { t ->
+                        items((tracks).distinctBy { it.group.mediaTrackGroup.id + it.label }, key = { "t:" + it.group.mediaTrackGroup.id + it.label }) { t ->
                             val on = textOn && t.group.isSelected
                             Chip(if (on) "✓ ${t.label}" else t.label, on, onClick = { selectTrack(t); subsPanel = false })
                         }
@@ -1442,7 +1444,7 @@ class PlayerActivity : ComponentActivity() {
                                 }
                             })
                         } else {
-                            items((results!!.take(15)).distinctBy { it.fileId }, key = { it.fileId }) { r ->
+                            items((results!!.take(15)).distinctBy { it.fileId }, key = { "s:" + it.fileId }) { r ->
                                 FocusCard(onClick = {
                                     if (busy) return@FocusCard
                                     busy = true; status = "Downloading…"
@@ -1537,7 +1539,7 @@ class PlayerActivity : ComponentActivity() {
     @Composable
     private fun ProgressBar(frac: Float) {
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(C.Surface2)) {
-            Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(4.dp).background(C.Accent))
+            Box(Modifier.fillMaxWidth(frac.fracIn(0f, 1f)).height(4.dp).background(C.Accent))
         }
     }
 

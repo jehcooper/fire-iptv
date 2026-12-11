@@ -62,6 +62,15 @@ object Net {
         }
     }
 
+    /** Saves a download straight to a file (nothing big held in memory). */
+    suspend fun download(url: String, to: java.io.File) = withContext(Dispatchers.IO) {
+        http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            if (!resp.isSuccessful) throw RuntimeException("Server answered ${resp.code}")
+            val body = resp.body ?: throw RuntimeException("Empty answer from the server")
+            body.byteStream().use { input -> to.outputStream().use { input.copyTo(it, 64 * 1024) } }
+        }
+    }
+
     suspend fun getJson(url: String): JsonElement = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
             if (!resp.isSuccessful) throw RuntimeException("Server answered ${resp.code}")

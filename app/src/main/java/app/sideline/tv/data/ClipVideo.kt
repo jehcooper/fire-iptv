@@ -34,7 +34,7 @@ object ClipVideo {
         val known = prefs.bcovKey.split('|').takeIf { it.size == 2 && it[0].isNotBlank() && it[1].isNotBlank() }
         if (known != null && videoId != null) playback(known[0], known[1], videoId)?.let { return it }
         val url = page ?: videoId?.let { "https://www.nhl.com/video/$it" } ?: return null
-        val cap = capture(ctx, url) ?: return null
+        val cap = try { capture(ctx, url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { CrashLog.skipped(e, "finding the NHL video"); null } ?: return null
         if (cap.account != null && cap.policy != null) {
             prefs.bcovKey = "${cap.account}|${cap.policy}"
             val vid = videoId ?: cap.video

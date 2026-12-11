@@ -145,3 +145,8 @@ fun rememberSafeScope(): CoroutineScope {
     val base = rememberCoroutineScope()
     return remember(base) { CoroutineScope(base.coroutineContext + SupervisorJob(base.coroutineContext[Job]) + CrashLog.handler) }
 }
+
+// ---------------- Numbers for bars ----------------
+
+/** coerceIn for bar sizes that also copes with "not a number" (e.g. 0/0 from missing stats), which would close the app. */
+fun Float.fracIn(min: Float, max: Float): Float = if (isNaN()) min else coerceIn(min, max)

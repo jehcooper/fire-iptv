@@ -31,6 +31,7 @@ data class ChannelMatch(val channel: Channel, val tier: MatchTier, val reason: S
  * game panel can show them instantly.
  */
 object GameMatcher {
+    private val RX_CAT_WORDS = Regex("[^a-z0-9+]+")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + app.sideline.tv.data.CrashLog.handler)
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<ChannelMatch>>>()
     private val _updates = MutableStateFlow(0)
@@ -73,7 +74,7 @@ object GameMatcher {
         val words = (league?.keywords ?: emptyList()) + listOfNotNull(league?.tag?.lowercase())
         val leagueCats = HashSet<String>(); val sportCats = HashSet<String>()
         repo.liveCategories.value.forEach { cat ->
-            val n = " " + cat.name.lowercase().replace(Regex("[^a-z0-9+]+"), " ") + " "
+            val n = " " + cat.name.lowercase().replace(RX_CAT_WORDS, " ") + " "
             val k = cat.accountId + ":" + cat.id
             if (words.any { w -> n.contains(" ${w.lowercase()} ") || n.contains(" ${w.lowercase()}") && w.length >= 4 }) leagueCats += k
             else if (n.contains("sport") || n.contains(" ppv") || n.contains("event")) sportCats += k

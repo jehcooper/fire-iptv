@@ -75,6 +75,12 @@ class TrailerActivity : Activity() {
         lengths = intent.getStringArrayListExtra("lengths") ?: emptyList()
         page = intent.getStringExtra("page")
         if (keys.isEmpty() && page == null) { finish(); return }
+        // The stick's web viewer can be missing or mid-update: close this screen with a note rather than the whole app.
+        try { WebView(this).destroy() } catch (e: Exception) {
+            app.sideline.tv.data.CrashLog.skipped(e, "opening the video viewer")
+            android.widget.Toast.makeText(this, "Video viewer isn't available right now. Try again shortly.", android.widget.Toast.LENGTH_LONG).show()
+            finish(); return
+        }
         web = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true

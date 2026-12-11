@@ -218,7 +218,7 @@ fun LiveScreen() {
                         val next = now?.let { epg.getOrNull(epg.indexOf(it) + 1) }
                         if (now != null) {
                             Text("Now  ${timeOf(now.start * 1000)}  ${now.title}", color = C.Text, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
-                            val frac = ((nowS - now.start).toFloat() / (now.end - now.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val frac = ((nowS - now.start).toFloat() / (now.end - now.start).coerceAtLeast(1)).fracIn(0f, 1f)
                             Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(2.dp).background(C.Surface2)) {
                                 Box(Modifier.fillMaxWidth(frac).height(2.dp).background(C.Accent))
                             }

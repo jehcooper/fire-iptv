@@ -160,7 +160,7 @@ fun LiveDetailsFull(g: Game) {
 @Composable
 fun PossessionBar(g: Game, away: Double, home: Double, width: Dp) {
     val total = (away + home).takeIf { it > 0 } ?: 100.0
-    val a = (away / total).toFloat().coerceIn(0.05f, 0.95f)
+    val a = (away / total).toFloat().fracIn(0.05f, 0.95f)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("${away.roundToInt()}%", color = C.Text, fontSize = 12.sp)
         Spacer(Modifier.width(6.dp))

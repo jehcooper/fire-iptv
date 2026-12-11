@@ -252,7 +252,7 @@ private fun GameListRow(
     val end = if (g.startMillis > 0) g.startMillis + estDurationMin(g.leagueId) * 60_000L else 0L
     val progress = when {
         g.isFinal -> 1f
-        g.isLive && end > g.startMillis -> ((System.currentTimeMillis() - g.startMillis).toFloat() / (end - g.startMillis)).coerceIn(0.03f, 0.97f)
+        g.isLive && end > g.startMillis -> ((System.currentTimeMillis() - g.startMillis).toFloat() / (end - g.startMillis)).fracIn(0.03f, 0.97f)
         else -> 0f
     }
     FocusCard(onClick = onClick, onFocus = onFocus, onMenu = onMenu, modifier = Modifier.fillMaxWidth(),

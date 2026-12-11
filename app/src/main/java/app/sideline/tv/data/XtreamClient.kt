@@ -6,9 +6,16 @@ import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 /** Talks to one Xtream Codes panel via player_api.php. */
 class XtreamClient(val account: Account) {
+    companion object {
+        /** Big lists (channels, movies, series) are read one at a time. */
+        private val bigListLock = kotlinx.coroutines.sync.Mutex()
+        /** A release year in a title or date (made once: making it for every movie was slow). */
+        private val YEAR = Regex("\\b(19[2-9]\\d|20[0-4]\\d)\\b")
+    }
 
     val base: String = account.server.trim().trimEnd('/').let {
         if (it.startsWith("http://") || it.startsWith("https://")) it else "http://$it"
@@ -33,18 +40,30 @@ class XtreamClient(val account: Account) {
      * Big lists (channels, movies, series): saved to the stick after each download so the next launch can
      * show them instantly from [fromCache], then refresh from the provider in the background.
      */
-    private suspend fun listCall(action: String, fromCache: Boolean): JsonElement = withContext(Dispatchers.IO) {
+    private suspend fun <T> listCall(action: String, fromCache: Boolean, read: (JsonElement) -> T): T = withContext(Dispatchers.IO) {
         val f = Net.cacheDir?.let { java.io.File(it, "${account.id}_$action.json") }
         if (fromCache) {
             if (f == null || !f.exists()) throw NoCache()
-            return@withContext Net.json.parseToJsonElement(f.readText())
+            return@withContext bigListLock.withLock { read(Net.json.parseToJsonElement(f.readText())) }
         }
-        val text = Net.getText(apiUrl(action))
-        val el = Net.json.parseToJsonElement(text.ifBlank { "null" })
-        if (f != null && el is kotlinx.serialization.json.JsonArray) {
-            try { f.parentFile?.mkdirs(); val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(text); tmp.renameTo(f) } catch (_: Exception) { }
+        if (f == null) {
+            val text = Net.getText(apiUrl(action))
+            return@withContext bigListLock.withLock { read(Net.json.parseToJsonElement(text.ifBlank { "null" })) }
         }
-        el
+        // Downloaded straight to the stick (several lists can download at once), then read one at a time:
+        // reading a big list takes a lot of memory, and several at once could run the stick out of memory.
+        f.parentFile?.mkdirs()
+        val tmp = java.io.File(f.path + ".tmp")
+        try {
+            Net.download(apiUrl(action), tmp)
+            bigListLock.withLock {
+                val el = Net.json.parseToJsonElement(tmp.readText().ifBlank { "null" })
+                val out = read(el)
+                // Only a proper list replaces the saved copy (an error message from the provider doesn't).
+                if (el is kotlinx.serialization.json.JsonArray) tmp.renameTo(f)
+                out
+            }
+        } finally { tmp.delete() }
     }
 
     suspend fun login(): AccountStatus = try {
@@ -78,11 +97,11 @@ class XtreamClient(val account: Account) {
         Category(account.id, id, o.s("category_name") ?: "Other")
     } ?: emptyList()
 
-    suspend fun liveCategories(fromCache: Boolean = false) = categories(listCall("get_live_categories", fromCache))
-    suspend fun vodCategories(fromCache: Boolean = false) = categories(listCall("get_vod_categories", fromCache))
-    suspend fun seriesCategories(fromCache: Boolean = false) = categories(listCall("get_series_categories", fromCache))
+    suspend fun liveCategories(fromCache: Boolean = false) = listCall("get_live_categories", fromCache) { categories(it) }
+    suspend fun vodCategories(fromCache: Boolean = false) = listCall("get_vod_categories", fromCache) { categories(it) }
+    suspend fun seriesCategories(fromCache: Boolean = false) = listCall("get_series_categories", fromCache) { categories(it) }
 
-    suspend fun liveStreams(fromCache: Boolean = false): List<Channel> = listCall("get_live_streams", fromCache).arr()?.mapNotNull { it.obj() }?.mapNotNull { o ->
+    suspend fun liveStreams(fromCache: Boolean = false): List<Channel> = listCall("get_live_streams", fromCache) { root -> root.arr()?.mapNotNull { it.obj() }?.mapNotNull { o ->
         val id = o.i("stream_id") ?: return@mapNotNull null
         Channel(
             accountId = account.id,
@@ -94,23 +113,23 @@ class XtreamClient(val account: Account) {
             hasArchive = o.b("tv_archive"),
             archiveDays = o.i("tv_archive_duration") ?: 0,
         )
-    } ?: emptyList()
+    } ?: emptyList() }
 
-    suspend fun vodStreams(fromCache: Boolean = false): List<Movie> = listCall("get_vod_streams", fromCache).arr()?.mapNotNull { it.obj() }?.mapNotNull { o ->
+    suspend fun vodStreams(fromCache: Boolean = false): List<Movie> = listCall("get_vod_streams", fromCache) { root -> root.arr()?.mapNotNull { it.obj() }?.mapNotNull { o ->
         val id = o.i("stream_id") ?: return@mapNotNull null
         val name = o.s("name") ?: "Movie $id"
         val year = listOfNotNull(o.s("year"), o.s("release_date"), o.s("releaseDate"), name)
-            .firstNotNullOfOrNull { Regex("\\b(19[2-9]\\d|20[0-4]\\d)\\b").find(it)?.value?.toIntOrNull() }
+            .firstNotNullOfOrNull { YEAR.find(it)?.value?.toIntOrNull() }
         Movie(account.id, id, name, o.s("stream_icon"), o.s("category_id") ?: "",
             o.s("container_extension") ?: "mp4", o.s("rating"), year, o.l("added") ?: 0)
-    } ?: emptyList()
+    } ?: emptyList() }
 
-    suspend fun series(fromCache: Boolean = false): List<Series> = listCall("get_series", fromCache).arr()?.mapNotNull { it.obj() }?.mapNotNull { o ->
+    suspend fun series(fromCache: Boolean = false): List<Series> = listCall("get_series", fromCache) { root -> root.arr()?.mapNotNull { it.obj() }?.mapNotNull { o ->
         val id = o.i("series_id") ?: return@mapNotNull null
         Series(account.id, id, o.s("name") ?: "Series $id", o.s("cover"), o.s("category_id") ?: "", o.s("plot"), o.s("rating"),
             year = (o.s("year") ?: o.s("releaseDate") ?: o.s("release_date"))?.take(4)?.toIntOrNull(),
             added = o.s("last_modified")?.toLongOrNull() ?: 0)
-    } ?: emptyList()
+    } ?: emptyList() }
 
     /** Audience rating from the provider's series info, if it has one. */
     var lastSeriesRating: String? = null

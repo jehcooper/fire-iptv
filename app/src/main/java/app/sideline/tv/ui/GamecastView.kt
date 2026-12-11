@@ -270,8 +270,8 @@ private fun WinProbability(a: String, h: String, ap: Double, hp: Double, aCol: C
             Text("${"%.0f".format(hp)}% $h", color = hCol, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
-            Box(Modifier.weight((ap / 100).toFloat().coerceIn(0.01f, 0.99f)).fillMaxHeight().background(aCol))
-            Box(Modifier.weight((hp / 100).toFloat().coerceIn(0.01f, 0.99f)).fillMaxHeight().background(hCol))
+            Box(Modifier.weight((ap / 100).toFloat().fracIn(0.01f, 0.99f)).fillMaxHeight().background(aCol))
+            Box(Modifier.weight((hp / 100).toFloat().fracIn(0.01f, 0.99f)).fillMaxHeight().background(hCol))
         }
     }
 }
@@ -295,10 +295,10 @@ private fun StatBar(s: Gamecast.StatRow, aCol: Color, hCol: Color, rankA: Int? =
         val a = s.a ?: 0.0; val b = s.b ?: 0.0
         if (a + b > 0) Row(Modifier.fillMaxWidth().padding(top = 3.dp).height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x22FFFFFF)), contentAlignment = Alignment.CenterEnd) {
-                Box(Modifier.fillMaxWidth((a / (a + b)).toFloat().coerceIn(0.02f, 1f)).fillMaxHeight().background(aCol))
+                Box(Modifier.fillMaxWidth((a / (a + b)).toFloat().fracIn(0.02f, 1f)).fillMaxHeight().background(aCol))
             }
             Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x22FFFFFF)), contentAlignment = Alignment.CenterStart) {
-                Box(Modifier.fillMaxWidth((b / (a + b)).toFloat().coerceIn(0.02f, 1f)).fillMaxHeight().background(hCol))
+                Box(Modifier.fillMaxWidth((b / (a + b)).toFloat().fracIn(0.02f, 1f)).fillMaxHeight().background(hCol))
             }
         }
     }

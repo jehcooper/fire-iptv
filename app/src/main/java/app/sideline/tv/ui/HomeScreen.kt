@@ -241,7 +241,7 @@ fun OnNowCard(c: app.sideline.tv.data.Channel, onClick: () -> Unit) {
             Text(p?.title ?: "No guide info", color = if (p != null) C.Text else C.Faint, fontSize = 14.sp, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (p != null) {
-                val frac = ((System.currentTimeMillis() / 1000 - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                val frac = ((System.currentTimeMillis() / 1000 - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)).fracIn(0f, 1f)
                 androidx.compose.foundation.layout.Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp).background(C.Surface2)) {
                     androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(frac).height(3.dp).background(C.Accent))
                 }
@@ -318,7 +318,7 @@ private fun ForYouHero() {
         if (showLast && last != null) androidx.compose.foundation.layout.Box(
             Modifier.padding(top = 8.dp).width(220.dp).height(4.dp).background(C.Surface2, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)),
         ) {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(last.fraction).height(4.dp).background(C.Accent, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)))
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(last.fraction.fracIn(0f, 1f)).height(4.dp).background(C.Accent, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)))
         }
         if (overview.isNotBlank()) Text(overview, color = C.Text, fontSize = 15.sp, lineHeight = 1.4.em, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp).width(620.dp))

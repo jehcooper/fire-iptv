@@ -144,12 +144,16 @@ fun JsonObject.b(key: String): Boolean = when (s(key)?.lowercase()) {
 /** Normalises a channel name so "CA| TSN 1 FHD" and "TSN 1 HD" compare as the same channel. */
 fun normalizeChannelName(name: String): String {
     var n = name.lowercase()
-    n = n.replace(Regex("^[a-z]{2,3}\\s*[|:\\-]\\s*"), "")          // country prefixes like "CA|", "US:"
-    n = n.replace(Regex("[\\[(].*?[\\])]"), " ")                     // bracketed tags
-    n = n.replace(Regex("\\b(uhd|fhd|hd|sd|4k|8k|hevc|h265|h264|1080p?|720p?|50fps|60fps|raw|backup|vip|plus)\\b"), " ")
-    n = n.replace(Regex("[^a-z0-9]+"), " ")
-    return n.trim().replace(Regex("\\s+"), " ")
+    n = n.replace(RX_SLOT_PREFIX, "")          // country prefixes like "CA|", "US:"
+    n = n.replace(RX_SLOT_BRACKETS, " ")       // bracketed tags
+    n = n.replace(RX_SLOT_QUALITY, " ")
+    n = n.replace(RX_NON_ALNUM, " ")
+    return n.trim().replace(RX_SPACES, " ")
 }
+
+// Made once (making them for every channel name was slow with big channel lists).
+private val RX_NON_ALNUM = Regex("[^a-z0-9]+")
+private val RX_SPACES = Regex("\\s+")
 
 private val RX_SLOT_PREFIX = Regex("^[a-z]{2,3}\\s*[|:\\-]\\s*")
 private val RX_SLOT_BRACKETS = Regex("[\\[(].*?[\\])]")
@@ -166,14 +170,14 @@ private val RX_SLOT_GAME = Regex("\\b(vs?|at)\\b|@")
 fun channelSlot(name: String): String? {
     var n = name.lowercase().trim()
     n = n.replace(RX_SLOT_PREFIX, "").replace(RX_SLOT_BRACKETS, " ").replace(RX_SLOT_QUALITY, " ")
-        .replace(Regex("\\s+"), " ").trim()
+        .replace(RX_SPACES, " ").trim()
     val m = RX_SLOT.find(n) ?: return null
-    val base = m.groupValues[1].replace(Regex("[^a-z0-9]+"), " ").trim()
+    val base = m.groupValues[1].replace(RX_NON_ALNUM, " ").trim()
     if (base.isEmpty()) return null
     var tail = m.groupValues[3]
     RX_SLOT_SEP.find(tail)?.let { tail = tail.substring(0, it.range.first) }
     if (RX_SLOT_GAME.containsMatchIn(tail)) tail = ""
-    tail = tail.replace(Regex("[^a-z0-9]+"), " ").trim()
+    tail = tail.replace(RX_NON_ALNUM, " ").trim()
     return "$base#${m.groupValues[2].toInt()}" + if (tail.isNotEmpty()) "#$tail" else ""
 }
 
