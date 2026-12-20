@@ -1090,7 +1090,7 @@ private fun ProblemLogDialog(onDismiss: () -> Unit) {
         Box(Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(980.dp).fillMaxHeight(0.92f).background(C.Surface, RoundedCornerShape(16.dp)).padding(22.dp)) {
                 Text("Problem log", color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("Newest first · ▲▼ to scroll · Back to close", color = C.Muted, fontSize = 13.sp)
+                Text(if (entries.isEmpty()) "No problems recorded. Press Back to close." else "Newest first · ▲▼ to scroll · Back to close", color = C.Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {

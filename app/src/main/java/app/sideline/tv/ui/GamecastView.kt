@@ -136,10 +136,10 @@ private fun GcTop(g: Game, cast: Gamecast?, compact: Boolean, scoreboard: Boolea
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (scoreboard) Row(verticalAlignment = Alignment.CenterVertically) {
             TeamCell(away?.logo, away?.abbr ?: "", away?.record ?: "", Modifier.weight(1f), alignEnd = false)
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 10.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1.1f).padding(horizontal = 4.dp)) {
                 Text("${away?.score ?: ""}  –  ${home?.score ?: ""}", color = C.Text, fontSize = if (compact) 26.sp else 32.sp, fontWeight = FontWeight.Bold)
                 Text(cast?.status?.takeIf { it.isNotBlank() } ?: g.detail, color = if (g.isLive) C.Live else C.Muted, fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
             TeamCell(home?.logo, home?.abbr ?: "", home?.record ?: "", Modifier.weight(1f), alignEnd = true)
         }
@@ -147,7 +147,7 @@ private fun GcTop(g: Game, cast: Gamecast?, compact: Boolean, scoreboard: Boolea
         if (cast.headers.isNotEmpty() && cast.lines.size == 2) LineScore(cast, sport)
         if (sport == "football") g.situation?.let { sit ->
             Column {
-                FieldBar(g, sit, if (compact) 380.dp else 480.dp)
+                BoxWithConstraints(Modifier.fillMaxWidth()) { FieldBar(g, sit, maxWidth) }
                 Text(sit.downDistance, color = if (sit.redZone) C.Live else C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                 cast.drive?.let { Text("Drive: $it", color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
@@ -156,7 +156,9 @@ private fun GcTop(g: Game, cast: Gamecast?, compact: Boolean, scoreboard: Boolea
         if (sport == "soccer") g.soccer?.let { sc ->
             if (sc.possAway != null && sc.possHome != null) Column {
                 SectionLabel("Possession")
-                PossessionBar(g, sc.possAway, sc.possHome, if (compact) 380.dp else 480.dp)
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    PossessionBar(g, sc.possAway, sc.possHome, (maxWidth - 110.dp).coerceAtLeast(24.dp))
+                }
             }
         }
         if (g.isLive && !cast.lastPlay.isNullOrBlank() && sport != "football")
@@ -280,6 +282,22 @@ internal fun ScoreGrid(headers: List<String>, lines: List<Triple<String, List<St
     }
 }
 
+@Composable
+private fun WinProbability(a: String, h: String, ap: Double, hp: Double, aCol: Color, hCol: Color) {
+    Column {
+        SectionLabel("Win probability")
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Text("$a ${"%.0f".format(ap)}%", color = aCol, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("${"%.0f".format(hp)}% $h", color = hCol, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
+            Box(Modifier.weight((ap / 100).toFloat().fracIn(0.01f, 0.99f)).fillMaxHeight().background(aCol))
+            Box(Modifier.weight((hp / 100).toFloat().fracIn(0.01f, 0.99f)).fillMaxHeight().background(hCol))
+        }
+    }
+}
+
+/** One stat: away value · label · home value, with a split bar (bigger share = more). */
 @Composable
 private fun StatBar(s: Gamecast.StatRow, aCol: Color, hCol: Color, rankA: Int? = null, rankB: Int? = null, pre: Boolean = true) {
     Column {

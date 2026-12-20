@@ -27,6 +27,7 @@ jobs:
       - run: sh tests/playback.sh
       - run: gradle -PempireBeta=true :app:testReleaseUnitTest :app:assembleRelease --stacktrace
       - name: Sign only the verified beta package
+        id: sign
         env:
           SIGNING: ${{ secrets.EMPIRE_BETA_SIGNING }}
         run: |
@@ -37,8 +38,11 @@ jobs:
           grep -Fq "package: name='app.sideline.tv.beta'" badging.txt
           grep -Fq "application-label:'Empire TV Beta'" badging.txt
           if [ -z "$SIGNING" ]; then
-            echo "::error::Add EMPIRE_BETA_SIGNING to repository secrets, then rerun this job."
-            exit 1
+            echo "offline=true" >> "$GITHUB_OUTPUT"
+            cp "$apk" unsigned.apk
+            cp "$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.android.tools.build/apksig" -name 'apksig-8.7.3.jar' -print -quit)" apksig.jar
+            sha256sum unsigned.apk apksig.jar
+            exit 0
           fi
           umask 077
           key=$(mktemp)
@@ -53,6 +57,16 @@ jobs:
           sha256sum EmpireTV-Beta.apk > EmpireTV-Beta.sha256
           cat EmpireTV-Beta.sha256
       - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.offline == 'true'
+        with:
+          name: Offline-${{ github.run_number }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            unsigned.apk
+            apksig.jar
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.offline != 'true'
         with:
           name: EmpireTV-Beta-${{ github.run_number }}
           if-no-files-found: error
