@@ -1,5 +1,6 @@
 package app.sideline.tv.data
 
+import app.sideline.tv.BuildConfig
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -24,7 +25,7 @@ import kotlin.concurrent.thread
  * pictures. The first time a phone connects it must enter a 4-digit code shown on the TV; after that it's remembered.
  */
 object PhoneRemote {
-    val PORT = if (app.sideline.tv.BuildConfig.EMPIRE_BETA) 8743 else 8643
+    val PORT = if (BuildConfig.EMPIRE_BETA) 8743 else 8643
     private var server: ServerSocket? = null
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
