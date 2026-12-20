@@ -35,8 +35,8 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           "$tools/aapt" dump badging "$apk" > badging.txt
-          grep -Fq "package: name='app.sideline.tv.beta'" badging.txt
-          grep -Fq "application-label:'Empire TV Beta'" badging.txt
+          grep -F "package: name='app.sideline.tv.beta'" badging.txt
+          grep -F "application-label:'Empire TV Beta'" badging.txt
           if [ -z "$SIGNING" ]; then
             echo "offline=true" >> "$GITHUB_OUTPUT"
             cp "$apk" unsigned.apk
@@ -53,7 +53,8 @@ jobs:
           "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias empirebeta --ks-pass env:KS_PASS --out EmpireTV-Beta.apk "$apk"
           unset KS_PASS
           "$tools/apksigner" verify --print-certs EmpireTV-Beta.apk > cert.txt
-          grep -Fxq "Signer #1 certificate SHA-256 digest: c79657df88112daddcb7ffb836a8b708747a282fd2e15ef15a55caa503b5d024" cert.txt
+          grep -i 'certificate SHA-256 digest' cert.txt
+          test "$(awk '/certificate SHA-256 digest/ {print tolower($NF)}' cert.txt | sort -u)" = "c79657df88112daddcb7ffb836a8b708747a282fd2e15ef15a55caa503b5d024"
           sha256sum EmpireTV-Beta.apk > EmpireTV-Beta.sha256
           cat EmpireTV-Beta.sha256
       - uses: actions/upload-artifact@v4
