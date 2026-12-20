@@ -122,7 +122,7 @@ object Backup {
         stop()
         val ip = localIp() ?: run { _status.value = "The stick doesn't seem to be on a network."; return null }
         val pin = (1000..9999).random().toString()
-        val ss = try { ServerSocket(8642) } catch (e: Exception) { ServerSocket(0) }
+        val ss = try { ServerSocket(if (app.sideline.tv.BuildConfig.EMPIRE_BETA) 8742 else 8642) } catch (e: Exception) { ServerSocket(0) }
         server = ss
         val app = ctx.applicationContext
         address = "http://$ip:${ss.localPort}/$pin/"

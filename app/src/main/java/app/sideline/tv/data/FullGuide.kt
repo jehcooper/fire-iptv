@@ -32,7 +32,7 @@ object FullGuide {
     private val _version = MutableStateFlow(0)
     /** Bumps when new guide data is ready, so screens can refresh. */
     val version: StateFlow<Int> = _version
-    @Volatile private var loading = false
+    private val requests = GuideRequests()
     @Volatile private var loadedAt = 0L
 
     val loaded: Boolean get() = programmes.isNotEmpty()
@@ -51,7 +51,7 @@ object FullGuide {
     val hasNames: Boolean get() = names.isNotEmpty()
 
     /** Re-reads the downloaded guide (no new download), e.g. after you pick a different guide for a channel. */
-    fun reload() { loadedAt = 0L; load(false) }
+    fun reload() { load(force = false, remap = true) }
 
     private val RX_TAG = Regex("^[a-z]{2,3}\\s*[:|\\-]\\s*")
     private val RX_BRACKETS = Regex("[\\[(].*?[\\])]")
@@ -97,17 +97,28 @@ object FullGuide {
             .take(limit).toList()
     }
 
-    fun clear() { programmes = emptyMap(); _status.value = "Using the provider's basic guide"; _version.value++ }
+    @Synchronized fun clear() {
+        requests.clear()
+        programmes = emptyMap()
+        names = emptyMap()
+        nowOn = emptyMap()
+        loadedAt = 0L
+        _status.value = "Using the provider's basic guide"
+        _version.value++
+    }
 
-    fun load(force: Boolean = false) {
-        if (loading) return
+    @Synchronized fun load(force: Boolean = false, remap: Boolean = false) {
         val prefs = app.sideline.tv.SidelineApp.prefs
         val repo = app.sideline.tv.SidelineApp.repo
         val source = prefs.guideSource.value
         if (source == "basic") { clear(); return }
         // Already have a fresh copy in memory: nothing to do.
-        if (!force && programmes.isNotEmpty() && System.currentTimeMillis() - loadedAt < MAX_AGE) return
-        loading = true
+        if (!force && !remap && programmes.isNotEmpty() && System.currentTimeMillis() - loadedAt < MAX_AGE) return
+        val token = requests.begin(force, remap)
+        if (token == 0L) return
+        fun statusIfCurrent(text: String) = synchronized(this@FullGuide) {
+            if (requests.current(token)) _status.value = text
+        }
         scope.launch {
             try {
                 val dir = (Net.cacheDir ?: File("/tmp")).resolve("guide").apply { mkdirs() }
@@ -118,7 +129,7 @@ object FullGuide {
                         repo.client(a.id)?.let { c -> a.id to "${c.base}/xmltv.php?username=${enc(a.username)}&password=${enc(a.password)}" }
                     }
                 }
-                if (sources.isEmpty()) { _status.value = if (source == "custom") "Add a guide address first" else "No live account"; return@launch }
+                if (sources.isEmpty()) { statusIfCurrent(if (source == "custom") "Add a guide address first" else "No live account"); return@launch }
 
                 // Only keep guide data for channels you can see.
                 val wanted = repo.channels.value.mapNotNull { it.epgId?.lowercase() }.toHashSet()
@@ -130,24 +141,36 @@ object FullGuide {
                 for ((id, url) in sources) {
                     val f = File(dir, "${id.hashCode()}.xml")
                     if (force || !f.exists() || System.currentTimeMillis() - f.lastModified() > MAX_AGE) {
-                        _status.value = "Downloading the TV guide…"
+                        statusIfCurrent("Downloading the TV guide…")
                         download(url, f)
                     }
-                    _status.value = "Reading the TV guide…"
+                    statusIfCurrent("Reading the TV guide…")
                     parse(f, wanted, from, to, merged, allNames, allNow)
                 }
                 merged.values.forEach { it.sortBy { p -> p.start } }
-                programmes = merged
-                names = allNames
-                nowOn = allNow
-                loadedAt = System.currentTimeMillis()
-                val n = merged.values.sumOf { it.size }
-                _status.value = if (n == 0) "The guide downloaded but had nothing for your channels" else
-                    "Full guide: ${merged.size} channels, ${n} programmes (updated ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())})"
-                _version.value++
+                synchronized(this@FullGuide) {
+                    if (!requests.current(token)) return@launch
+                    programmes = merged
+                    names = allNames
+                    nowOn = allNow
+                    loadedAt = System.currentTimeMillis()
+                    val n = merged.values.sumOf { it.size }
+                    _status.value = if (n == 0) "The guide downloaded but had nothing for your channels" else
+                        "Full guide: ${merged.size} channels, ${n} programmes (updated ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())})"
+                    _version.value++
+                }
             } catch (e: Exception) {
-                _status.value = "Couldn't load the full guide (${e.message}). Using the basic guide."
-            } finally { loading = false }
+                statusIfCurrent(if (loaded) "Guide refresh failed. Keeping the previous guide."
+                    else "Couldn't load the full guide. Using the basic guide.")
+            } finally {
+                synchronized(this@FullGuide) {
+                    when (requests.finish()) {
+                        GuideRequests.Next.REFRESH -> load(force = true)
+                        GuideRequests.Next.RELOAD -> reload()
+                        else -> Unit
+                    }
+                }
+            }
         }
     }
 
@@ -170,7 +193,7 @@ object FullGuide {
             r.body!!.byteStream().use { input -> tmp.outputStream().use { input.copyTo(it, 64 * 1024) } }
         }
         if (tmp.length() < 100) { tmp.delete(); throw RuntimeException("the guide was empty") }
-        tmp.renameTo(f)
+        check(tmp.renameTo(f)) { "Could not save TV guide" }
     }
 
     private fun open(f: File): InputStream {

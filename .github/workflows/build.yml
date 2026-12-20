@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   build:
+    if: github.ref != 'refs/heads/chatgpt-development' && github.head_ref != 'chatgpt-development'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +39,7 @@ jobs:
           path: Sideline.apk
 
       - name: Publish release
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}

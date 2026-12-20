@@ -85,9 +85,13 @@ class ClipPlayerActivity : Activity() {
         p.setMediaItem(item)
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) finish() }
-            override fun onRenderedFirstFrame() { gotPicture = true }
+            override fun onRenderedFirstFrame() {
+                gotPicture = true
+                view.removeCallbacks(pictureCheck)
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && !gotPicture) { view.removeCallbacks(pictureCheck); view.postDelayed(pictureCheck, 4_000) }
+                view.removeCallbacks(pictureCheck)
+                if (isPlaying) schedulePictureCheck()
             }
             override fun onPlayerError(error: PlaybackException) {
                 Toast.makeText(this@ClipPlayerActivity, "This clip won't play here (${error.errorCodeName}).", Toast.LENGTH_LONG).show()
@@ -99,10 +103,10 @@ class ClipPlayerActivity : Activity() {
                 decoder = decoderName
             }
         })
+        player = p
         p.prepare()
         p.playWhenReady = true
         view.player = p
-        player = p
         label.postDelayed({ if (!view.isControllerFullyVisible) label.visibility = View.GONE }, 4000)
     }
 
@@ -146,7 +150,14 @@ class ClipPlayerActivity : Activity() {
                 return
             }
         }
-        view.postDelayed(pictureCheck, 4_000)
+        schedulePictureCheck()
+    }
+
+    private fun schedulePictureCheck() {
+        view.removeCallbacks(pictureCheck)
+        if (!gotPicture && !isFinishing && fixStep <= 2 && player?.isPlaying == true) {
+            view.postDelayed(pictureCheck, 4_000)
+        }
     }
 
     /** Writes what the player saw to the problem log, so the cause can be fixed. */
@@ -190,6 +201,7 @@ class ClipPlayerActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        if (::view.isInitialized) view.removeCallbacks(pictureCheck)
         player?.pause()
     }
 

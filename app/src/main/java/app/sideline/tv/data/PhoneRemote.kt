@@ -19,12 +19,12 @@ import java.net.Socket
 import kotlin.concurrent.thread
 
 /**
- * Phone companion: a page on your home network (http://<TV address>:8643) where you can search your library
+ * Phone companion: a page on your home network (http://<TV address>:8643, beta 8743) where you can search your library
  * and channels — by voice, with your phone keyboard's microphone — and press "Play on TV", and upload profile
  * pictures. The first time a phone connects it must enter a 4-digit code shown on the TV; after that it's remembered.
  */
 object PhoneRemote {
-    const val PORT = 8643
+    val PORT = if (app.sideline.tv.BuildConfig.EMPIRE_BETA) 8743 else 8643
     private var server: ServerSocket? = null
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())

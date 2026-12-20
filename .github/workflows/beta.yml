@@ -1,0 +1,43 @@
+name: Empire TV Beta
+on:
+  push:
+    branches: [chatgpt-development]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  beta:
+    if: github.ref == 'refs/heads/chatgpt-development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: node tests/trailer.mjs
+      - run: sh tests/guide.sh
+      - run: gradle -PempireBeta=true :app:testReleaseUnitTest :app:assembleRelease --stacktrace
+      - name: Verify beta package and signature
+        run: |
+          set -eu
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          cp app/build/outputs/apk/release/app-release.apk EmpireTV-Beta.apk
+          "$tools/apksigner" verify EmpireTV-Beta.apk
+          "$tools/aapt" dump badging EmpireTV-Beta.apk > badging.txt
+          grep -Fq "package: name='app.sideline.tv.beta'" badging.txt
+          grep -Fq "application-label:'Empire TV Beta'" badging.txt
+          sha256sum EmpireTV-Beta.apk > EmpireTV-Beta.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EmpireTV-Beta-${{ github.run_number }}
+          if-no-files-found: error
+          path: |
+            EmpireTV-Beta.apk
+            EmpireTV-Beta.sha256

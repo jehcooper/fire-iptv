@@ -85,13 +85,19 @@ class TrailerActivity : Activity() {
     private var index = 0
     private var page: String? = null
     private var paused = false
+    private var foreground = false
+    private var generation = 0
     /** Watchdog: a video that hasn't started after a few seconds is nudged, then reloaded, then skipped. */
     private var started = false
     private var retried = false
     private val watchdog = Runnable { checkStarted() }
     private val ticker = object : Runnable {
         override fun run() {
-            if (page == null) web.evaluateJavascript("status()") { v -> updateStatus(v) }
+            if (!foreground || isFinishing || page != null) return
+            val expected = generation
+            web.evaluateJavascript("readPlayback()") { v ->
+                if (foreground && !isFinishing && expected == generation) updateStatus(v)
+            }
             web.postDelayed(this, 500)
         }
     }
@@ -125,7 +131,7 @@ class TrailerActivity : Activity() {
             // "sound but black picture" on Fire TV, because the video is shown on a separate surface.
             isFocusable = page != null
             isFocusableInTouchMode = page != null
-            addJavascriptInterface(Bridge(), "Cooper")
+            if (page == null) addJavascriptInterface(Bridge(), "Cooper")
         }
         titleView = TextView(this).apply { setTextColor(Color.WHITE); textSize = 18f; maxLines = 1 }
         timeView = TextView(this).apply { setTextColor(0xFFCCCCCC.toInt()); textSize = 15f }
@@ -159,17 +165,17 @@ class TrailerActivity : Activity() {
             web.loadUrl(page!!)
             showBar()
         } else play(0)
-        web.post(ticker)
     }
 
     private fun play(i: Int, retry: Boolean = false) {
         val newIndex = (i + keys.size) % keys.size
         if (!retry || newIndex != index) retried = false
         index = newIndex
+        generation++
         started = false
         kicks = 0
         web.removeCallbacks(watchdog)
-        web.postDelayed(watchdog, 6_000)
+        if (foreground) web.postDelayed(watchdog, 6_000)
         val title = intent.getStringExtra("title") ?: ""
         titleView.text = (names.getOrNull(index) ?: title) + if (keys.size > 1) "   (${index + 1}/${keys.size})" else ""
         timeView.text = "0:00 / " + (lengths.getOrNull(index)?.takeIf { it.isNotBlank() } ?: "…")
@@ -184,19 +190,29 @@ class TrailerActivity : Activity() {
             <body><div id="p"></div>
             <script src="https://www.youtube.com/iframe_api"></script>
             <script>
-            var player;
-            function onYouTubeIframeAPIReady(){
-              player=new YT.Player('p',{width:'100%',height:'100%',videoId:'${keys[index]}',
-                playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,modestbranding:1,iv_load_policy:3,vq:'hd1080',origin:'https://app.sideline.tv'},
-                events:{onReady:function(e){try{e.target.setPlaybackQuality('hd1080')}catch(x){} e.target.playVideo()},
-                        onStateChange:function(e){if(e.data==0)Cooper.ended()},
-                        onError:function(e){Cooper.error(''+e.data)}}});
+            var player, active=!document.hidden, userPaused=false;
+            function setActive(value){
+              active=value;
+              if(!active && player && player.pauseVideo) player.pauseVideo();
             }
-            function toggle(){if(!player)return;var s=player.getPlayerState();if(s==1)player.pauseVideo();else player.playVideo()}
+            document.addEventListener('visibilitychange',function(){setActive(!document.hidden)});
+            function command(action){
+              if(!active || !player || !player.getPlayerState)return;
+              var s=player.getPlayerState();
+              userPaused=action=='pause'||(action=='toggle'&&(s==1||s==3));
+              if(userPaused)player.pauseVideo();else player.playVideo();
+            }
+            function onYouTubeIframeAPIReady(){
+              player=new YT.Player('p',{width:'100%',height:'100%',videoId:${org.json.JSONObject.quote(keys[index])},
+                playerVars:{autoplay:0,controls:0,rel:0,playsinline:1,modestbranding:1,iv_load_policy:3,vq:'hd1080',origin:'https://app.sideline.tv'},
+                events:{onReady:function(e){try{e.target.setPlaybackQuality('hd1080')}catch(x){} if(active&&!userPaused)e.target.playVideo()},
+                        onStateChange:function(e){if(e.data==1&&(!active||userPaused))e.target.pauseVideo();if(e.data==0&&active)Cooper.ended($generation)},
+                        onError:function(e){if(active)Cooper.error($generation,''+e.data)}}});
+            }
             function seek(d){if(player)player.seekTo(Math.max(0,player.getCurrentTime()+d),true)}
             // Some videos sit "ready" without starting: start muted (always allowed), then turn the sound on.
-            function kick(){if(!player)return;try{player.mute();player.playVideo();setTimeout(function(){try{player.unMute();player.setVolume(100)}catch(x){}},1500)}catch(x){}}
-            function status(){try{return JSON.stringify({t:player.getCurrentTime(),d:player.getDuration(),s:player.getPlayerState(),q:player.getPlaybackQuality()})}catch(x){return '{}'}}
+            function kick(){if(!active||userPaused||!player)return;try{player.mute();player.playVideo();setTimeout(function(){try{player.unMute();player.setVolume(100)}catch(x){}},1500)}catch(x){}}
+            function readPlayback(){try{return JSON.stringify({id:$generation,t:player.getCurrentTime(),d:player.getDuration(),s:player.getPlayerState(),q:player.getPlaybackQuality()})}catch(x){return '{}'}}
             </script></body></html>
         """.trimIndent()
         web.loadDataWithBaseURL("https://app.sideline.tv/", html, "text/html", "utf-8", null)
@@ -212,6 +228,7 @@ class TrailerActivity : Activity() {
             // evaluateJavascript returns the JSON text as a quoted string.
             val inner = org.json.JSONTokener(raw ?: return).nextValue() as? String ?: return
             val json = org.json.JSONObject(inner)
+            if (json.optInt("id", -1) != generation) return
             val t = json.optDouble("t", 0.0); val d = json.optDouble("d", 0.0); val st = json.optInt("s", -1)
             val quality = when (json.optString("q", "")) {
                 "hd2160" -> " · 4K"; "hd1440" -> " · 1440p"; "hd1080" -> " · 1080p"; "hd720" -> " · 720p"; "large" -> " · 480p"; "medium" -> " · 360p"; else -> ""
@@ -222,14 +239,19 @@ class TrailerActivity : Activity() {
             }
             if (st == 1 || t > 0.5) started = true
             val nowPaused = st == 2
-            if (nowPaused != paused) { paused = nowPaused; showBar(sticky = paused) }
+            if (nowPaused != paused) {
+                paused = nowPaused
+                web.removeCallbacks(watchdog)
+                if (!paused && !started) web.postDelayed(watchdog, 6_000)
+                showBar(sticky = paused)
+            }
         } catch (_: Exception) {}
     }
 
     private var kicks = 0
 
     private fun checkStarted() {
-        if (started || page != null || isFinishing) return
+        if (!foreground || paused || started || page != null || isFinishing) return
         when {
             kicks < 1 -> { kicks++; web.evaluateJavascript("kick()", null); web.postDelayed(watchdog, 5_000) }
             !retried -> { retried = true; kicks = 0; Toast.makeText(this, "The video didn't start — trying again…", Toast.LENGTH_SHORT).show(); play(index, retry = true) }
@@ -247,8 +269,13 @@ class TrailerActivity : Activity() {
     }
 
     inner class Bridge {
-        @JavascriptInterface fun ended() = runOnUiThread { if (index < keys.size - 1) play(index + 1) else finish() }
-        @JavascriptInterface fun error(code: String) = runOnUiThread {
+        @JavascriptInterface fun ended(id: Int) = runOnUiThread {
+            if (foreground && !isFinishing && id == generation) {
+                if (index < keys.size - 1) play(index + 1) else finish()
+            }
+        }
+        @JavascriptInterface fun error(id: Int, code: String) = runOnUiThread {
+            if (!foreground || isFinishing || id != generation) return@runOnUiThread
             if (index < keys.size - 1) play(index + 1)
             else {
                 Toast.makeText(this@TrailerActivity, "YouTube won't play this video inside the app (error $code).", Toast.LENGTH_LONG).show()
@@ -272,7 +299,17 @@ class TrailerActivity : Activity() {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-            KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { web.evaluateJavascript("toggle()", null); showBar() }
+            KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (event.repeatCount == 0) {
+                    val action = when (event.keyCode) {
+                        KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
+                        KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
+                        else -> "toggle"
+                    }
+                    web.evaluateJavascript("command('$action')", null)
+                    showBar()
+                }
+            }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> { web.evaluateJavascript("seek(-10)", null); showBar() }
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { web.evaluateJavascript("seek(10)", null); showBar() }
             KeyEvent.KEYCODE_DPAD_DOWN -> if (keys.size > 1) play(index + 1) else showBar()
@@ -297,13 +334,26 @@ class TrailerActivity : Activity() {
 
     // Home button: stop the sound (and the page) while you're away; carry on when you're back.
     override fun onPause() {
+        foreground = false
+        if (::web.isInitialized) {
+            web.removeCallbacks(ticker)
+            web.removeCallbacks(watchdog)
+            if (page == null) web.evaluateJavascript("window.setActive && setActive(false)", null)
+            web.onPause()
+        }
         super.onPause()
-        if (::web.isInitialized) { if (page == null) web.evaluateJavascript("try{player.pauseVideo()}catch(x){}", null); web.onPause() }
     }
 
     override fun onResume() {
         super.onResume()
-        if (::web.isInitialized) web.onResume()
+        if (!::web.isInitialized || isFinishing) return
+        foreground = true
+        web.onResume()
+        if (page == null) {
+            web.evaluateJavascript("window.setActive && setActive(true)", null)
+            web.post(ticker)
+            if (!started && !paused) web.postDelayed(watchdog, 6_000)
+        }
     }
 
     override fun onDestroy() {

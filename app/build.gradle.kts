@@ -5,18 +5,24 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val empireBeta = providers.gradleProperty("empireBeta").orNull == "true"
+
 android {
     namespace = "app.sideline.tv"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.sideline.tv"
+        applicationId = if (empireBeta) "app.sideline.tv.beta" else "app.sideline.tv"
+        buildConfigField("boolean", "EMPIRE_BETA", empireBeta.toString())
+        manifestPlaceholders["launcherName"] = if (empireBeta) "Empire TV Beta" else "@string/app_name"
         minSdk = 22
         targetSdk = 34
         // CI passes the run number so every build installs as an update.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     }
+
+    buildFeatures { buildConfig = true }
 
     signingConfigs {
         create("sideline") {
@@ -31,12 +37,13 @@ android {
     buildTypes {
         release {
             // R8: shrinks and optimises the app (and the Compose/Media3 libraries) for noticeably smoother UI.
+            if (empireBeta) versionNameSuffix = "-beta"
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("sideline")
+            signingConfig = signingConfigs.getByName(if (empireBeta) "debug" else "sideline")
         }
         debug {
-            signingConfig = signingConfigs.getByName("sideline")
+            signingConfig = signingConfigs.getByName(if (empireBeta) "debug" else "sideline")
         }
     }
 
