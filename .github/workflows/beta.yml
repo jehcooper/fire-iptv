@@ -38,17 +38,24 @@ jobs:
           grep -F "package: name='app.sideline.tv.beta'" badging.txt
           grep -F "application-label:'Empire TV Beta'" badging.txt
           if [ -z "$SIGNING" ]; then
+            echo "Offline signing required. No signed APK produced." >> "$GITHUB_STEP_SUMMARY"
             echo "offline=true" >> "$GITHUB_OUTPUT"
             cp "$apk" unsigned.apk
             cp "$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.android.tools.build/apksig" -name 'apksig-8.7.3.jar' -print -quit)" apksig.jar
             sha256sum unsigned.apk apksig.jar
             exit 0
           fi
+          SIGNING=$(printf '%s' "$SIGNING" | tr -d '[:space:]')
+          if [[ ! "$SIGNING" =~ ^[0-9a-f]{64}\.[A-Za-z0-9+/]+=*$ ]]; then
+            echo "::error::Invalid EMPIRE_BETA_SIGNING format. Check the saved value."
+            exit 1
+          fi
           umask 077
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
           export KS_PASS="${SIGNING%%.*}"
-          printf '%s' "${SIGNING#*.}" | tr -d '[:space:]' | base64 -d > "$key"
+          echo "::add-mask::$KS_PASS"
+          printf '%s' "${SIGNING#*.}" | base64 -d > "$key"
           unset SIGNING
           "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias empirebeta --ks-pass env:KS_PASS --out EmpireTV-Beta.apk "$apk"
           unset KS_PASS
@@ -57,6 +64,7 @@ jobs:
           test "$(awk '/certificate SHA-256 digest/ {print tolower($NF)}' cert.txt | sort -u)" = "c79657df88112daddcb7ffb836a8b708747a282fd2e15ef15a55caa503b5d024"
           sha256sum EmpireTV-Beta.apk > EmpireTV-Beta.sha256
           cat EmpireTV-Beta.sha256
+          echo "Automatic signing verified against the Beta 5 certificate." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: steps.sign.outputs.offline == 'true'
         with:
