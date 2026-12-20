@@ -42,10 +42,11 @@ jobs:
           echo "$digest  Beta.apk" | sha256sum -c -
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$tools/apksigner" verify --print-certs Beta.apk > cert.txt
-          grep -Fxq "Signer #1 certificate SHA-256 digest: c79657df88112daddcb7ffb836a8b708747a282fd2e15ef15a55caa503b5d024" cert.txt
+          grep -i 'certificate SHA-256 digest' cert.txt
+          test "$(awk '/certificate SHA-256 digest/ {print tolower($NF)}' cert.txt | sort -u)" = "c79657df88112daddcb7ffb836a8b708747a282fd2e15ef15a55caa503b5d024"
           "$tools/aapt" dump badging Beta.apk > badging.txt
-          grep -Fq "package: name='app.sideline.tv.beta'" badging.txt
-          grep -Fq "application-label:'Empire TV Beta'" badging.txt
+          grep -F "package: name='app.sideline.tv.beta'" badging.txt
+          grep -F "application-label:'Empire TV Beta'" badging.txt
           grep -Fq "versionCode='$build'" badging.txt
           sha256sum Beta.apk > Beta.sha256
           title="Empire TV Beta $build"
