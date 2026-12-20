@@ -2,6 +2,7 @@ name: Empire TV Beta
 on:
   push:
     branches: [chatgpt-development]
+    paths-ignore: [".github/beta/**", ".github/workflows/download.yml"]
   workflow_dispatch:
 permissions:
   contents: read

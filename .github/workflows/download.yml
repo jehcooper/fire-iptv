@@ -1,0 +1,55 @@
+name: Publish verified Fire TV beta
+on:
+  push:
+    branches: [chatgpt-development]
+    paths: ['.github/beta/download.json', '.github/workflows/download.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency: empire-tv-beta-download
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/chatgpt-development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify selected beta and update only the beta prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          manifest=.github/beta/download.json
+          run=$(jq -er .run "$manifest")
+          build=$(jq -er .build "$manifest")
+          commit=$(jq -er .commit "$manifest")
+          digest=$(jq -er .sha256 "$manifest")
+          [[ "$run" =~ ^[0-9]+$ && "$build" =~ ^[0-9]+$ && "$commit" =~ ^[a-f0-9]{40}$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$commit" --argjson n "$build" '
+            .conclusion=="success" and .head_sha==$sha and .run_number==$n and
+            .head_branch=="chatgpt-development" and .path==".github/workflows/beta.yml"'
+          gh run download "$run" -n "EmpireTV-Beta-$build" -D verified
+          echo "$digest  verified/EmpireTV-Beta.apk" | sha256sum -c -
+          cp verified/EmpireTV-Beta.apk Beta.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify Beta.apk
+          "$tools/aapt" dump badging Beta.apk > badging.txt
+          grep -Fq "package: name='app.sideline.tv.beta'" badging.txt
+          grep -Fq "application-label:'Empire TV Beta'" badging.txt
+          sha256sum Beta.apk > Beta.sha256
+          title="Empire TV Beta $build"
+          notes="Fire TV test build $build from $commit. Separate installation. Test signing key may change between builds."
+          if gh release view beta --json isPrerelease > existing.json; then
+            jq -e '.isPrerelease == true' existing.json
+            gh release upload beta Beta.apk Beta.sha256 --clobber
+            gh release edit beta --title "$title" --notes "$notes" --prerelease --latest=false
+          else
+            gh release create beta Beta.apk Beta.sha256 --target "$commit" --title "$title" --notes "$notes" --prerelease --latest=false
+          fi
+      - name: Check public Downloader link without authentication
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-all-errors --max-time 60 "https://github.com/$GITHUB_REPOSITORY/releases/download/beta/Beta.apk" -o public.apk
+          cmp Beta.apk public.apk
