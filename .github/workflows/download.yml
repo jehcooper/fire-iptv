@@ -46,7 +46,7 @@ jobs:
             gh release upload beta Beta.apk Beta.sha256 --clobber
             gh release edit beta --title "$title" --notes "$notes" --prerelease --latest=false
           else
-            gh release create beta Beta.apk Beta.sha256 --target "$commit" --title "$title" --notes "$notes" --prerelease --latest=false
+            gh release create beta Beta.apk Beta.sha256 --target "$GITHUB_SHA" --title "$title" --notes "$notes" --prerelease --latest=false
           fi
       - name: Check public Downloader link without authentication
         run: |
