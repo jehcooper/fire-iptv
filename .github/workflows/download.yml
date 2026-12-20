@@ -30,17 +30,26 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$commit" --argjson n "$build" '
             .conclusion=="success" and .head_sha==$sha and .run_number==$n and
             .head_branch=="chatgpt-development" and .path==".github/workflows/beta.yml"'
-          gh run download "$run" -n "EmpireTV-Beta-$build" -D verified
-          echo "$digest  verified/EmpireTV-Beta.apk" | sha256sum -c -
-          cp verified/EmpireTV-Beta.apk Beta.apk
+          if jq -e '.offline != null' "$manifest" >/dev/null; then
+            gh run download "$run" -n "Offline-$build" -D verified
+            # Reconstruct the locally signed APK without giving the runner a private key.
+            cp verified/unsigned.apk Beta.apk
+            git apply --binary .github/beta/signature.patch
+          else
+            gh run download "$run" -n "EmpireTV-Beta-$build" -D verified
+            cp verified/EmpireTV-Beta.apk Beta.apk
+          fi
+          echo "$digest  Beta.apk" | sha256sum -c -
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          "$tools/apksigner" verify Beta.apk
+          "$tools/apksigner" verify --print-certs Beta.apk > cert.txt
+          grep -Fxq "Signer #1 certificate SHA-256 digest: c79657df88112daddcb7ffb836a8b708747a282fd2e15ef15a55caa503b5d024" cert.txt
           "$tools/aapt" dump badging Beta.apk > badging.txt
           grep -Fq "package: name='app.sideline.tv.beta'" badging.txt
           grep -Fq "application-label:'Empire TV Beta'" badging.txt
+          grep -Fq "versionCode='$build'" badging.txt
           sha256sum Beta.apk > Beta.sha256
           title="Empire TV Beta $build"
-          notes="Fire TV test build $build from $commit. Separate installation. Test signing key may change between builds."
+          notes="Fire TV test build $build from $commit. Separate installation. Permanent beta signature. Back up Beta 2 before uninstalling that beta once. Leave Empire TV production installed."
           if gh release view beta --json isPrerelease > existing.json; then
             jq -e '.isPrerelease == true' existing.json
             gh release upload beta Beta.apk Beta.sha256 --clobber
