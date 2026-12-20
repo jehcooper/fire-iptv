@@ -12,8 +12,8 @@
     <application
         android:name=".SidelineApp"
         android:allowBackup="true"
-        android:banner="@drawable/banner"
-        android:icon="@drawable/ic_launcher"
+        android:banner="${launcherBanner}"
+        android:icon="${launcherIcon}"
         android:label="${launcherName}"
         android:theme="@style/Theme.Sideline"
         android:largeHeap="true"

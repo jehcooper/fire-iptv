@@ -60,13 +60,14 @@ fun ProgramGuide(channels: List<Channel>) {
     var windowStart by remember { mutableLongStateOf(nowSec - nowSec % 1800) }
     val windowLen = 150 * 60L
     var focused by remember { mutableStateOf<Pair<Channel, EpgItem?>?>(null) }
+    val savedReminders by SidelineApp.reminders.list.collectAsState()
     var tick by remember { mutableLongStateOf(nowSec) }
     SafeEffect(Unit) { while (true) { delay(60_000); tick = System.currentTimeMillis() / 1000 } }
 
     Column(Modifier.fillMaxSize()) {
         // Top: live preview of the highlighted channel, and the highlighted programme's details.
-        Row(Modifier.fillMaxWidth().height(126.dp)) {
-            LivePreview(focused?.first, Modifier.width(224.dp).fillMaxHeight())
+        Row(Modifier.fillMaxWidth().height(146.dp)) {
+            LivePreview(focused?.first, Modifier.width(260.dp).fillMaxHeight())
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(C.Surface).padding(horizontal = 18.dp, vertical = 12.dp)) {
                 val f = focused
@@ -76,7 +77,17 @@ fun ProgramGuide(channels: List<Channel>) {
                 } else {
                     val p = f.second!!
                     Text(p.title, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${f.first.name}  ·  ${timeOf(p.start * 1000)} – ${timeOf(p.end * 1000)}", color = C.Muted, fontSize = 13.sp, maxLines = 1)
+                    val intentHint = when {
+                        p.end <= tick && f.first.hasArchive -> "OK  •  Watch from the start"
+                        p.end <= tick -> "No replay  •  OK for live TV"
+                        tick >= p.start -> "OK  •  Watch live   ·   ${(p.end - tick + 59) / 60} min left"
+                        savedReminders.any { it.channelKey == f.first.key && it.start == p.start } -> "OK  •  Cancel reminder"
+                        else -> "OK  •  Set reminder"
+                    }
+                    Text(intentHint, color = if (p.end <= tick && f.first.hasArchive) C.Gold else C.Accent,
+                        fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${dayTimeOf(p.start * 1000)} – ${timeOf(p.end * 1000)}   ·   ${f.first.name}",
+                        color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (p.description.isNotBlank()) Text(p.description, color = C.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 4.dp))
                 }
@@ -177,18 +188,20 @@ private fun GuideRow(
                         airing -> C.Accent.copy(alpha = 0.16f)
                         else -> C.Surface
                     }).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                        Column {
+                        val replay = past && c.hasArchive
+                        val reminder = !past && slot.item != null && slot.item.start in reminderStarts
+                        Column(Modifier.padding(end = if (replay || reminder) 18.dp else 0.dp)) {
                             Text(
                                 slot.item?.title ?: "No information",
                                 color = if (past && !f) C.Faint else if (slot.item == null) C.Faint else C.Text,
                                 fontSize = 13.sp, fontWeight = if (airing || f) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
-                            if (slot.item != null && w > 90.dp) Text("${timeOf(slot.item.start * 1000)} – ${timeOf(slot.item.end * 1000)}",
+                            if (slot.item != null && w > 162.dp) Text("${timeOf(slot.item.start * 1000)} – ${timeOf(slot.item.end * 1000)}",
                                 color = C.Faint, fontSize = 12.sp, maxLines = 1)
                         }
-                        if (past && c.hasArchive) Text("⟲", color = C.Gold, fontSize = 12.sp, modifier = Modifier.align(Alignment.TopEnd))
-                        if (slot.item != null && slot.item.start in reminderStarts) Text("🔔", fontSize = 12.sp, modifier = Modifier.align(Alignment.TopEnd))
+                        if (replay) Text("⟲", color = C.Gold, fontSize = 12.sp, modifier = Modifier.align(Alignment.TopEnd))
+                        if (reminder) Text("🔔", fontSize = 12.sp, modifier = Modifier.align(Alignment.TopEnd))
                     }
                 }
                 Spacer(Modifier.width(3.dp))

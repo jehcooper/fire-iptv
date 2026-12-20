@@ -43,7 +43,7 @@ fun teamColor(hex: String?, fallback: Color): Color {
 @Composable
 fun rememberGamecast(g: Game): Gamecast? {
     var cast by remember(g.id) { mutableStateOf(GamecastService.cached(g)) }
-    SafeEffect(g.id) {
+    SafeEffect(g.id, g.state) {
         while (true) {
             GamecastService.load(g)?.let { cast = it }
             if (!g.isLive) break
@@ -239,51 +239,54 @@ private fun SectionLabel(t: String) {
 @Composable
 private fun LineScore(cast: Gamecast, sport: String) {
     val extraHeads = if (sport == "baseball" && cast.lines.all { it.extra.size == 2 }) listOf("H", "E") else emptyList()
-    val cell = 30.dp
-    Column(Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x33FFFFFF)).padding(horizontal = 10.dp, vertical = 6.dp)) {
-        Row {
-            Spacer(Modifier.width(54.dp))
-            cast.headers.takeLast(12).forEach { Text(it, color = C.Faint, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.width(cell)) }
-            Text(if (sport == "baseball") "R" else "T", color = C.Faint, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(cell + 6.dp))
-            extraHeads.forEach { Text(it, color = C.Faint, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.width(cell)) }
-        }
-        cast.lines.forEach { l ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(l.abbr, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(54.dp))
-                val per = l.periods.takeLast(12)
-                cast.headers.takeLast(12).indices.forEach { i ->
-                    Text(per.getOrNull(i) ?: "", color = C.Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.width(cell))
+    ScoreGrid(cast.headers, cast.lines.map { Triple(it.abbr, it.periods, it.total) },
+        if (sport == "baseball") "R" else "T", extraHeads, cast.lines.map { it.extra })
+}
+
+/** Wrap periods as a group so headers, values and totals stay aligned on narrow panels. */
+@Composable
+internal fun ScoreGrid(headers: List<String>, lines: List<Triple<String, List<String>, String>>,
+    totalLabel: String = "T", extras: List<String> = emptyList(), values: List<List<String>> = emptyList()) {
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
+        .background(C.Surface2).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val available = ((maxWidth.value - 56f) / (28f * scale)).toInt()
+        val capacity = (available - 1 - extras.size).coerceAtLeast(1)
+        val bands = headers.indices.chunked(capacity).ifEmpty { listOf(emptyList<Int>()) }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            bands.forEachIndexed { band, indexes ->
+                val last = band == bands.lastIndex
+                val columns = if (last) listOf(totalLabel) + extras else emptyList()
+                val labels = indexes.map { headers[it] } + columns
+                Row(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.width(56.dp))
+                    labels.forEach { Text(it, color = C.Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) }
                 }
-                Text(l.total, color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(cell + 6.dp))
-                if (extraHeads.isNotEmpty()) l.extra.forEach { Text(it, color = C.Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.width(cell)) }
+                lines.forEachIndexed { row, (team, periods, total) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(team, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp))
+                        indexes.forEach { i -> Text(periods.getOrNull(i).orEmpty().ifBlank { "–" }, color = C.Text,
+                            fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) }
+                        if (last) {
+                            Text(total, color = C.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                            extras.indices.forEach { i -> Text(values.getOrNull(row)?.getOrNull(i) ?: "–", color = C.Muted,
+                                fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun WinProbability(a: String, h: String, ap: Double, hp: Double, aCol: Color, hCol: Color) {
-    Column {
-        SectionLabel("Win probability")
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text("$a ${"%.0f".format(ap)}%", color = aCol, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("${"%.0f".format(hp)}% $h", color = hCol, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-        }
-        Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
-            Box(Modifier.weight((ap / 100).toFloat().fracIn(0.01f, 0.99f)).fillMaxHeight().background(aCol))
-            Box(Modifier.weight((hp / 100).toFloat().fracIn(0.01f, 0.99f)).fillMaxHeight().background(hCol))
-        }
-    }
-}
-
-/** One stat: away value · label · home value, with a split bar (bigger share = more). */
-@Composable
 private fun StatBar(s: Gamecast.StatRow, aCol: Color, hCol: Color, rankA: Int? = null, rankB: Int? = null, pre: Boolean = true) {
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(s.away, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.width(120.dp))
-            Text(s.label, color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(s.home, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(120.dp))
+            Text(s.away, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.8f))
+            Text(s.label, color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(s.home, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.8f))
         }
         // League rank under each team's number (season rank; "1st" = best in the league).
         if (rankA != null || rankB != null) Row(Modifier.fillMaxWidth()) {

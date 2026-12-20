@@ -196,7 +196,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
         } else if (shownGames.isEmpty()) {
             EmptyState("No games here", if (board.isEmpty()) "Loading scores…" else "Nothing matches these filters right now. Try “All games” or “All sports”.")
         } else Row(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.width(470.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp),
+            LazyColumn(Modifier.weight(1.05f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
                 sections.forEach { (title, list) ->
                     item(key = "h-$title") {
@@ -262,7 +262,7 @@ private fun GameListRow(
             Column(Modifier.width(76.dp)) {
                 if (g.startMillis > 0) {
                     Text(timeOf(g.startMillis), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text("~" + timeOf(end), color = C.Faint, fontSize = 12.sp, maxLines = 1)
+                    Text(if (g.isFinal) "Final" else "~" + timeOf(end), color = C.Faint, fontSize = 12.sp, maxLines = 1)
                 }
                 Spacer(Modifier.height(4.dp))
                 Box(Modifier.fillMaxWidth(0.9f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(C.Surface2)) {
@@ -291,8 +291,8 @@ private fun GameListRow(
                     val a = g.away; val h = g.home
                     val sa = a?.score?.toIntOrNull(); val sh = h?.score?.toIntOrNull()
                     listOfNotNull(a, h).forEach { c ->
-                        val won = g.isFinal && sa != null && sh != null && sa != sh && ((c == a && sa > sh) || (c == h && sh > sa))
-                        val lost = g.isFinal && sa != null && sh != null && sa != sh && !won
+                        val won = !spoilerFree && g.isFinal && sa != null && sh != null && sa != sh && ((c == a && sa > sh) || (c == h && sh > sa))
+                        val lost = !spoilerFree && g.isFinal && sa != null && sh != null && sa != sh && !won
                         val rank = remember(standTick, c.id, g.leagueId) { c.pollRank ?: Standings.rankOf(g.leagueId, c.id) }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                             AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -333,7 +333,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
     var detail by remember(game.id) { mutableStateOf<app.sideline.tv.sports.GameDetail?>(null) }
     val cast = rememberGamecast(SidelineApp.scores.game(game.id) ?: game)
     val ranks = rememberTeamRanks(game)
-    SafeEffect(game.id) {
+    SafeEffect(game.id, game.state) {
         if (game.state == "pre") return@SafeEffect
         while (true) {
             app.sideline.tv.sports.GameDetails.load(SidelineApp.scores.game(game.id) ?: game)?.let { detail = it }
@@ -350,11 +350,17 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
         item(key = "info") {
             Column {
                 val info = listOfNotNull(
-                    if (game.startMillis > 0) "${dayLabel(game.startMillis)} ${timeOf(game.startMillis)} – ~${timeOf(end)}" else null,
+                    when {
+                        game.startMillis <= 0 -> null
+                        game.isLive && end > System.currentTimeMillis() -> "Estimated finish  ${timeOf(end)}"
+                        game.isFinal -> "Played ${dayTimeOf(game.startMillis)}"
+                        game.state == "pre" -> "Estimated duration  ${estDurationMin(game.leagueId)} min"
+                        else -> null
+                    },
                     game.venue.takeIf { it.isNotBlank() },
                 )
                 info.forEach { Text(it, color = C.Muted, fontSize = 13.sp) }
-                if (game.competitors.size == 2) {
+                if (!(spoilerFree && game.isFinal) && game.competitors.size == 2) {
                     val recs = listOfNotNull(game.away, game.home).filter { it.record.isNotBlank() }
                     if (recs.isNotEmpty()) Text("Records: " + recs.joinToString("  ·  ") { "${it.abbr.ifBlank { it.shortName }} ${it.record}" },
                         color = C.Muted, fontSize = 13.sp)
@@ -518,7 +524,8 @@ fun ScoreHeader(live: Game, spoilerFree: Boolean, compact: Boolean = false) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
                 AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(if (compact) 30.dp else 44.dp))
                 Spacer(Modifier.width(if (compact) 10.dp else 14.dp))
-                Text(c.name, color = C.Text, fontSize = if (compact) 17.sp else 21.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(c.name.ifBlank { c.shortName }, color = C.Text, fontSize = if (compact) 17.sp else 21.sp,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (live.state != "pre") Text(if (spoilerFree) "•" else c.score, color = C.Text, fontSize = if (compact) 22.sp else 28.sp, fontWeight = FontWeight.Bold)
             }
         }
@@ -648,20 +655,7 @@ private fun DetailBlock(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun PeriodTable(title: String, headers: List<String>, lines: List<Triple<String, List<String>, String>>) {
-    DetailBlock(title) {
-        Row {
-            Text("", modifier = Modifier.width(60.dp))
-            headers.forEach { Text(it, color = C.Faint, fontSize = 12.sp, modifier = Modifier.width(38.dp)) }
-            Text("T", color = C.Faint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-        lines.forEach { (team, vals, total) ->
-            Row {
-                Text(team, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(60.dp))
-                headers.indices.forEach { i -> Text(vals.getOrNull(i) ?: "-", color = C.Muted, fontSize = 12.sp, modifier = Modifier.width(38.dp)) }
-                Text(total, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
+    DetailBlock(title) { ScoreGrid(headers, lines) }
 }
 
 /** "▶ Recap" for finished games: finds the highlight video on YouTube and plays it in the app. */

@@ -91,6 +91,8 @@ fun SettingsScreen() {
     var phoneOpen by remember { mutableStateOf(false) }
     val status by SidelineApp.repo.accountStatus.collectAsState()
     SafeEffect(Unit) { SidelineApp.repo.checkAccounts() }
+    var diagnostics by remember { mutableStateOf(false) }
+    var diagnosticLog by remember { mutableStateOf(false) }
     var speedTest by remember { mutableStateOf(false) }
     var leagueOptsFor by remember { mutableStateOf<String?>(null) }
     val omdbKey by prefs.omdbKey.collectAsState()
@@ -393,6 +395,11 @@ fun SettingsScreen() {
 
         item {
             Column {
+                SectionTitle("Diagnostics centre")
+                Text("Check your last playback session or scan a summary to share from your phone.", color = C.Muted, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                Chip("Playback report & QR code", false, onClick = { diagnostics = true })
+                Spacer(Modifier.height(14.dp))
                 SectionTitle("Speed test")
                 Text("Checks your Wi-Fi, how quickly the internet and your provider respond, your download headroom, and how a live " +
                     "channel behaves, then suggests fixes. Takes about 30 seconds and briefly uses your live connection.", color = C.Muted, fontSize = 14.sp)
@@ -527,6 +534,11 @@ fun SettingsScreen() {
     if (editYoutube) KeyEditor("YouTube key", "From console.cloud.google.com → Credentials (YouTube Data API v3 enabled).", "API key",
         prefs.youtubeKey.value, { prefs.setYoutubeKey(it) }) { editYoutube = false }
     if (phoneOpen) BackupDialog(setup = true) { phoneOpen = false }
+    if (diagnostics) DiagnosticsDialog(
+        onDone = { diagnostics = false },
+        speed = { diagnostics = false; speedTest = true },
+        log = { diagnostics = false; diagnosticLog = true })
+    if (diagnosticLog) ProblemLogDialog { diagnosticLog = false }
     if (speedTest) SpeedTestDialog { speedTest = false }
     leagueOptsFor?.let { LeagueOptionsDialog(it) { leagueOptsFor = null } }
     if (editGuideUrl) KeyEditor(
@@ -1099,6 +1111,41 @@ private fun ProblemLogDialog(onDismiss: () -> Unit) {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticsDialog(onDone: () -> Unit, speed: () -> Unit, log: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val report = remember { app.sideline.tv.data.Diagnostics.report(buildNumber(context)) }
+    val close = remember { FocusRequester() }
+    SafeEffect(Unit) { delay(160); runCatching { close.requestFocus() } }
+    TvDialog(onDone) {
+        Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.97f)), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxWidth(0.91f).clip(RoundedCornerShape(16.dp)).background(C.Surface).padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Diagnostics centre", color = C.Gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth().weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(report.lines()) { line ->
+                            Text(line, color = C.Text, fontSize = 14.sp, lineHeight = 18.sp)
+                        }
+                        item { Text("Latest native player session since launch. Web trailers are excluded.",
+                            color = C.Muted, fontSize = 12.sp) }
+                    }
+                    Spacer(Modifier.width(18.dp))
+                    Column(Modifier.width(204.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        QrCode(report, Modifier.size(184.dp))
+                        Text("Scan to copy this summary", color = C.Muted, fontSize = 12.sp)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip("Close", false, onClick = onDone, modifier = Modifier.focusRequester(close), compact = true)
+                    Chip("Speed test", false, onClick = speed, compact = true)
+                    Chip("Problem log", false, onClick = log, compact = true)
                 }
             }
         }

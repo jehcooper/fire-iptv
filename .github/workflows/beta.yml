@@ -24,17 +24,34 @@ jobs:
           gradle-version: '8.9'
       - run: node tests/trailer.mjs
       - run: sh tests/guide.sh
+      - run: sh tests/playback.sh
       - run: gradle -PempireBeta=true :app:testReleaseUnitTest :app:assembleRelease --stacktrace
-      - name: Verify beta package and signature
+      - name: Sign only the verified beta package
+        env:
+          SIGNING: ${{ secrets.EMPIRE_BETA_SIGNING }}
         run: |
-          set -eu
+          set -euo pipefail
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          cp app/build/outputs/apk/release/app-release.apk EmpireTV-Beta.apk
-          "$tools/apksigner" verify EmpireTV-Beta.apk
-          "$tools/aapt" dump badging EmpireTV-Beta.apk > badging.txt
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/aapt" dump badging "$apk" > badging.txt
           grep -Fq "package: name='app.sideline.tv.beta'" badging.txt
           grep -Fq "application-label:'Empire TV Beta'" badging.txt
+          if [ -z "$SIGNING" ]; then
+            echo "::error::Add EMPIRE_BETA_SIGNING to repository secrets, then rerun this job."
+            exit 1
+          fi
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          export KS_PASS="${SIGNING%%.*}"
+          printf '%s' "${SIGNING#*.}" | tr -d '[:space:]' | base64 -d > "$key"
+          unset SIGNING
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias empirebeta --ks-pass env:KS_PASS --out EmpireTV-Beta.apk "$apk"
+          unset KS_PASS
+          "$tools/apksigner" verify --print-certs EmpireTV-Beta.apk > cert.txt
+          grep -Fxq "Signer #1 certificate SHA-256 digest: c79657df88112daddcb7ffb836a8b708747a282fd2e15ef15a55caa503b5d024" cert.txt
           sha256sum EmpireTV-Beta.apk > EmpireTV-Beta.sha256
+          cat EmpireTV-Beta.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: EmpireTV-Beta-${{ github.run_number }}

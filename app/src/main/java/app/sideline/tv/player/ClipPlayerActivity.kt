@@ -1,5 +1,6 @@
 package app.sideline.tv.player
 
+import app.sideline.tv.data.Diagnostics
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -56,6 +57,8 @@ class ClipPlayerActivity : Activity() {
     private var decoder = ""
     private val pictureCheck = Runnable { checkPicture() }
 
+    private var metrics: Diagnostics.Monitor? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -82,6 +85,7 @@ class ClipPlayerActivity : Activity() {
         val item = MediaItem.Builder().setUri(url).apply {
             if (intent.getBooleanExtra("hls", false)) setMimeType(MimeTypes.APPLICATION_M3U8)
         }.build()
+        metrics = Diagnostics.Monitor(p).also { it.begin("Clip") }
         p.setMediaItem(item)
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) finish() }
@@ -206,6 +210,7 @@ class ClipPlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        metrics?.finish()
         if (::view.isInitialized) view.removeCallbacks(pictureCheck)
         player?.release()
         player = null

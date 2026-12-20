@@ -15,6 +15,8 @@ android {
         applicationId = if (empireBeta) "app.sideline.tv.beta" else "app.sideline.tv"
         buildConfigField("boolean", "EMPIRE_BETA", empireBeta.toString())
         manifestPlaceholders["launcherName"] = if (empireBeta) "Empire TV Beta" else "@string/app_name"
+        manifestPlaceholders["launcherIcon"] = if (empireBeta) "@drawable/empire_beta" else "@drawable/ic_launcher"
+        manifestPlaceholders["launcherBanner"] = if (empireBeta) "@drawable/empire_beta_banner" else "@drawable/banner"
         minSdk = 22
         targetSdk = 34
         // CI passes the run number so every build installs as an update.
@@ -40,7 +42,7 @@ android {
             if (empireBeta) versionNameSuffix = "-beta"
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName(if (empireBeta) "debug" else "sideline")
+            if (!empireBeta) signingConfig = signingConfigs.getByName("sideline")
         }
         debug {
             signingConfig = signingConfigs.getByName(if (empireBeta) "debug" else "sideline")

@@ -4,6 +4,7 @@ import app.sideline.tv.ui.fracIn
 
 import app.sideline.tv.ui.SafeEffect
 
+import app.sideline.tv.data.Diagnostics
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -187,6 +188,8 @@ class PlayerActivity : ComponentActivity() {
         @Volatile var open: java.lang.ref.WeakReference<PlayerActivity>? = null
     }
 
+    private var metrics: Diagnostics.Monitor? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         open = java.lang.ref.WeakReference(this)
@@ -225,6 +228,7 @@ class PlayerActivity : ComponentActivity() {
                     .experimentalParseSubtitlesDuringExtraction(true),
             )
             .build()
+        metrics = Diagnostics.Monitor(player)
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 try {
@@ -386,6 +390,7 @@ class PlayerActivity : ComponentActivity() {
             ))
         }
         if (!live) vodUrl = url
+        metrics?.begin(if (catchUp) "Catch-up" else if (live) "Live TV" else "On demand")
         if (positionMs > 0) player.setMediaItem(b.build(), positionMs) else player.setMediaItem(b.build())
         player.prepare()
         player.playWhenReady = true
@@ -601,6 +606,7 @@ class PlayerActivity : ComponentActivity() {
         tsBaseTime = t.timeAt(offset)
         val src = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(t.factory)
             .createMediaSource(MediaItem.fromUri("timeshift://live?o=$offset&n=${System.nanoTime()}"))
+        metrics?.begin(if (offset == 0L) "Live TV" else "Time shift")
         player.setMediaSource(src)
         player.prepare()
         player.playWhenReady = true
@@ -1056,6 +1062,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        metrics?.finish()
         super.onDestroy()
         stopTimeshift()
         if (open?.get() === this) open = null
