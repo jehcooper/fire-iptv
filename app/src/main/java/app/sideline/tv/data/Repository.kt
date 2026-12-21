@@ -4,6 +4,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,14 +41,26 @@ class Repository(private val prefs: Prefs) {
     private val _errors = MutableStateFlow<List<String>>(emptyList())
     val errors: StateFlow<List<String>> = _errors
 
-    /** Channels grouped by normalised name, for auto-failover. */
-    @Volatile private var twins: Map<String, List<Channel>> = emptyMap()
-    /** Channels grouped by account + "same channel number" (see [channelSlot]). */
-    @Volatile private var slots: Map<String, List<Channel>> = emptyMap()
+    internal class MatchIndex(
+        val lower: Map<String, String>, val norm: Map<String, String>,
+        val twins: Map<String, List<Channel>>, val slots: Map<String, List<Channel>>,
+    )
+    @Volatile private var index: kotlinx.coroutines.Deferred<MatchIndex>? = null
 
-    /** Pre-computed lowercase and normalised channel names, so game matching doesn't redo regex work. */
-    @Volatile var lowerNames: Map<String, String> = emptyMap(); private set
-    @Volatile var normNames: Map<String, String> = emptyMap(); private set
+    /** Sports and recovery can await the matching index. Browsing never has to. */
+    internal suspend fun matchIndex(): MatchIndex {
+        while (true) {
+            val current = index ?: return MatchIndex(emptyMap(), emptyMap(), emptyMap(), emptyMap())
+            try {
+                val result = current.await()
+                if (index === current) return result
+            } catch (e: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                if (index === current) throw e
+            }
+        }
+    }
+
     @Volatile private var byKey: Map<String, Channel> = emptyMap()
     @Volatile private var byEpg: Map<String, List<Channel>> = emptyMap()
 
@@ -66,7 +81,7 @@ class Repository(private val prefs: Prefs) {
     @Volatile var rawChannels: List<Channel> = emptyList(); private set
 
     /** Applies your renamed and hidden channels, then rebuilds the lookup tables. */
-    fun applyEdits() {
+    @Synchronized fun applyEdits() {
         val names = prefs.channelNames.value
         val hidden = prefs.hiddenChannels.value
         val guides = prefs.guideOverrides.value
@@ -75,15 +90,31 @@ class Repository(private val prefs: Prefs) {
             // Your guide choice for this channel ("-" = no guide).
             guides[c.key]?.let { g -> renamed.copy(epgId = if (g == "-") NO_GUIDE else g) } ?: renamed
         }
-        val norm = visible.associate { it.key to normalizeChannelName(it.baseName) }
-        normNames = norm
-        lowerNames = visible.associate { it.key to it.baseName.lowercase() }
         byKey = visible.associateBy { it.key }
         byEpg = visible.filter { !it.epgId.isNullOrBlank() && it.epgId != NO_GUIDE }.groupBy { it.epgId!!.lowercase() }
-        twins = visible.groupBy { norm[it.key] ?: "" }
-        slots = visible.mapNotNull { c -> channelSlot(c.baseName)?.let { "${c.accountId}|$it" to c } }
-            .groupBy({ it.first }, { it.second })
+        val previous = index
+        val next = scope.async(Dispatchers.Default, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val lower = LinkedHashMap<String, String>(visible.size)
+            val norm = LinkedHashMap<String, String>(visible.size)
+            val twins = HashMap<String, MutableList<Channel>>()
+            val slots = HashMap<String, MutableList<Channel>>()
+            for ((i, c) in visible.withIndex()) {
+                if (i % 128 == 0) kotlinx.coroutines.yield()
+                val key = c.key
+                lower[key] = c.baseName.lowercase()
+                val normalized = normalizeChannelName(c.baseName)
+                norm[key] = normalized
+                twins.getOrPut(normalized) { mutableListOf() }.add(c)
+                channelSlot(c.baseName)?.let { slot ->
+                    slots.getOrPut("${c.accountId}|$slot") { mutableListOf() }.add(c)
+                }
+            }
+            MatchIndex(lower, norm, twins, slots)
+        }
+        index = next
+        previous?.cancel()
         channels.value = visible
+        next.start()
     }
 
     /** Hidden channels (for the "show again" list in Settings). */
@@ -182,6 +213,7 @@ class Repository(private val prefs: Prefs) {
             }
         }
         coroutineScope {
+            val liveStart = android.os.SystemClock.elapsedRealtime()
             val live = accounts.filter { it.useLive }.map { a ->
                 async {
                     if (!fromCache) step("live:${a.id}", "working", "downloading…")
@@ -197,7 +229,7 @@ class Repository(private val prefs: Prefs) {
                 }
             }
             // Cached live rows get the single large-file parser first. Keep network downloads parallel.
-            if (fromCache) publishLive(live.awaitAll(), true)
+            if (fromCache) publishLive(live.awaitAll(), true, liveStart)
             val vod = accounts.filter { it.useVod }.map { a ->
                 async {
                     if (!fromCache) step("vod:${a.id}", "working", "downloading…")
@@ -226,7 +258,7 @@ class Repository(private val prefs: Prefs) {
                     }
                 }
             }
-            if (!fromCache) publishLive(live.awaitAll(), false)
+            if (!fromCache) publishLive(live.awaitAll(), false, liveStart)
             val vodRes = vod.awaitAll()
             val newMovies = vodRes.flatMap { it.second }
             if (newMovies.isNotEmpty() || (!fromCache && errs.isEmpty())) {
@@ -246,7 +278,8 @@ class Repository(private val prefs: Prefs) {
         }
     }
 
-    private fun publishLive(rows: List<Pair<List<Category>, List<Channel>>>, cached: Boolean) {
+    private fun publishLive(rows: List<Pair<List<Category>, List<Channel>>>, cached: Boolean, liveStart: Long) {
+        val readEnd = android.os.SystemClock.elapsedRealtime()
         val updated = rows.flatMap { it.second }
         if (updated.isEmpty() && (cached || prefs.accounts.value.any { it.useLive })) return
         liveCategories.value = rows.flatMap { it.first }
@@ -254,7 +287,7 @@ class Repository(private val prefs: Prefs) {
             rawChannels = updated
             applyEdits()
         }
-        if (channels.value.isNotEmpty()) Diagnostics.liveReady(cached)
+        if (channels.value.isNotEmpty()) Diagnostics.liveReady(cached, liveStart, readEnd)
     }
 
     fun channel(key: String): Channel? = byKey[key] ?: channels.value.firstOrNull { it.key == key }
@@ -263,10 +296,11 @@ class Repository(private val prefs: Prefs) {
         channels.value.filter { it.accountId == cat.accountId && it.categoryId == cat.id }
 
     /** Other copies of the same channel (e.g. HD / FHD versions) to fall back to if one dies. */
-    fun backupsFor(c: Channel): List<Channel> {
+    suspend fun backupsFor(c: Channel): List<Channel> {
+        val idx = matchIndex()
         // Same channel number first (e.g. the SD copy of "NHL 05 FHD: Leafs vs Bruins"), then same name.
-        val slot = channelSlot(c.baseName)?.let { slots["${c.accountId}|$it"] }.orEmpty()
-        return (slot + twins[normalizeChannelName(c.baseName)].orEmpty()).distinctBy { it.key }.filter { it.key != c.key }
+        val slot = channelSlot(c.baseName)?.let { idx.slots["${c.accountId}|$it"] }.orEmpty()
+        return (slot + idx.twins[normalizeChannelName(c.baseName)].orEmpty()).distinctBy { it.key }.filter { it.key != c.key }
     }
 
     fun categoryName(c: Channel): String =

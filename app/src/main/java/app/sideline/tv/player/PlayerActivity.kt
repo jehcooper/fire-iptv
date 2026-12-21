@@ -537,15 +537,19 @@ class PlayerActivity : ComponentActivity() {
                 return
             }
             // 2) Another copy of the channel: same channel number first (e.g. the SD version), then same name.
-            val backup = repo.backupsFor(c).firstOrNull { it.key !in tried }
-            if (backup != null) {
+            player.stop()
+            reconnectJob?.cancel()
+            reconnectJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
+                val backup = repo.backupsFor(c).firstOrNull { it.key !in tried }
+                if (current?.key != c.key || !live || catchUp) return@launch
+                if (backup == null) {
+                    flash("This channel isn't working right now ($why). Press OK on it again or try another.")
+                    return@launch
+                }
                 flash("Stream dropped. Switching to: ${backup.name}")
-                player.stop()
-                reconnectJob?.cancel()
-                reconnectJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(1500); tune(backup, failover = true) }
-                return
+                delay(1500)
+                if (current?.key == c.key && live && !catchUp) tune(backup, failover = true)
             }
-            flash("This channel isn't working right now ($why). Press OK on it again or try another.")
         } else {
             flash("Couldn't play this ($why).")
         }

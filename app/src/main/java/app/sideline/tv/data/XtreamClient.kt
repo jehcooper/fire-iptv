@@ -40,11 +40,18 @@ class XtreamClient(val account: Account) {
      * Big lists (channels, movies, series): saved to the stick after each download so the next launch can
      * show them instantly from [fromCache], then refresh from the provider in the background.
      */
-    private suspend fun <T : Any> listCall(action: String, fromCache: Boolean, read: (JsonObject) -> T?): List<T> = withContext(Dispatchers.IO) {
+    private suspend fun <T : Any> listCall(
+        action: String, fromCache: Boolean,
+        fastRead: ((java.io.File) -> List<T>?)? = null,
+        saveIndex: ((java.io.File, List<T>) -> Unit)? = null,
+        read: (JsonObject) -> T?,
+    ): List<T> = withContext(Dispatchers.IO) {
         val f = Net.cacheDir?.let { java.io.File(it, "${account.id}_$action.json") }
         if (fromCache) {
             if (f == null || !f.exists()) throw NoCache()
-            return@withContext bigListLock.withLock { readCatalogue(Net.json, f.inputStream(), read) }
+            return@withContext bigListLock.withLock {
+                fastRead?.invoke(f) ?: readCatalogue(Net.json, f.inputStream(), read).also { saveIndex?.invoke(f, it) }
+            }
         }
         if (f == null) {
             val text = Net.getText(apiUrl(action))
@@ -63,7 +70,7 @@ class XtreamClient(val account: Account) {
             Net.download(apiUrl(action), tmp)
             bigListLock.withLock {
                 val out = readCatalogue(Net.json, tmp.inputStream(), read)
-                if (!tmp.renameTo(f)) tmp.delete()
+                if (tmp.renameTo(f)) saveIndex?.invoke(f, out)
                 out
             }
         } finally { tmp.delete() }
@@ -104,7 +111,11 @@ class XtreamClient(val account: Account) {
     suspend fun vodCategories(fromCache: Boolean = false) = listCall("get_vod_categories", fromCache) { categories(it) }
     suspend fun seriesCategories(fromCache: Boolean = false) = listCall("get_series_categories", fromCache) { categories(it) }
 
-    suspend fun liveStreams(fromCache: Boolean = false): List<Channel> = listCall("get_live_streams", fromCache) { o ->
+    suspend fun liveStreams(fromCache: Boolean = false): List<Channel> = listCall<Channel>(
+        "get_live_streams", fromCache,
+        fastRead = { file -> LiveSnapshot.read(file, account.id).also { Diagnostics.cacheRead(it != null) } },
+        saveIndex = LiveSnapshot::save,
+    ) { o ->
         val id = o.i("stream_id") ?: return@listCall null
         Channel(
             accountId = account.id,

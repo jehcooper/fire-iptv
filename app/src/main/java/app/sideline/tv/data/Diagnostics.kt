@@ -21,10 +21,27 @@ object Diagnostics {
     private var startMs = 0L
     @Volatile private var ready: String? = null
     fun launchStarted() { startMs = SystemClock.elapsedRealtime() }
-    @Synchronized fun liveReady(cached: Boolean) {
-        if (ready == null && startMs != 0L) {
-            ready = "${SystemClock.elapsedRealtime() - startMs} ms • " + if (cached) "saved" else "network"
+    private var fast = 0
+    private var parsed = 0
+    @Synchronized fun cacheRead(compact: Boolean) {
+        if (compact) fast++ else parsed++
+    }
+    @Synchronized fun liveReady(cached: Boolean, liveStart: Long, readEnd: Long) {
+        if (ready != null || startMs == 0L) return
+        val now = SystemClock.elapsedRealtime()
+        val source = when {
+            !cached -> "network"
+            fast > 0 && parsed == 0 -> "fast cache"
+            fast > 0 -> "mixed cache"
+            else -> "saved JSON"
         }
+        ready = "${now-startMs} ms • $source\nSetup ${liveStart-startMs} • Read ${readEnd-liveStart} • List ${now-readEnd} ms"
+    }
+
+    private fun median(values: List<Long>): String {
+        val times = values.filter { it >= 0L }.sorted()
+        val mid = times.size / 2
+        return if (times.isEmpty()) "—" else "${(times[mid]+times[(times.size-1)/2])/2} ms"
     }
 
     fun performance(): String = buildString {
@@ -35,24 +52,25 @@ object Diagnostics {
         appendLine("Basic guide  $hits hits • $requests fetches • $size cached")
         if (recent.isEmpty()) append("Play a channel or title to collect timings.")
         else recent.groupBy { it.kind }.forEach { (kind, rows) ->
-            val times = rows.map { it.meter.firstMs() }.filter { it >= 0L }.sorted()
-            val mid = times.size / 2
-            val median = if (times.isEmpty()) "—" else "${(times[mid]+times[(times.size-1)/2])/2} ms"
-            appendLine("$kind  •  ${times.size}/${rows.size} first frames  •  median $median")
-            appendLine("   ${rows.sumOf { it.meter.stalls() }} rebuffers  •  ${rows.count { it.error != 0 }} with errors")
+            val now = SystemClock.elapsedRealtime()
+            val play = rows.map { it.meter.playMs() }
+            val frames = rows.map { it.meter.firstMs() }
+            val active = rows.sumOf { it.meter.activeMs(now) } / 1000
+            val wait = rows.sumOf { it.meter.stalledMs(now) }
+            appendLine("$kind  •  ${play.count { it >= 0 }}/${rows.size} played  •  ${active}s active")
+            appendLine("Median frame ${median(frames)}  •  play ${median(play)}")
+            appendLine("${rows.sumOf { it.meter.stalls() }} stalls (${wait} ms)  •  ${rows.count { it.error != 0 }} with errors")
         }
     }.trimEnd()
 
     class Monitor(private val player: ExoPlayer) : Player.Listener, AnalyticsListener {
         private var sample: Sample? = null
-        private var seeking = false
         init {
             player.addListener(this)
             player.addAnalyticsListener(this)
         }
         fun begin(kind: String) {
             finish()
-            seeking = false
             sample = Sample(kind).also {
                 last = it
                 if (recent.size == 20) recent.removeFirst()
@@ -60,16 +78,18 @@ object Diagnostics {
             }
         }
         fun finish() {
-            sample?.meter?.state(false, SystemClock.elapsedRealtime())
+            sample?.meter?.state(false, false, SystemClock.elapsedRealtime())
             sample = null
         }
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) seeking = player.playbackState == Player.STATE_BUFFERING
+            if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                sample?.meter?.seek(SystemClock.elapsedRealtime())
+            }
         }
         override fun onEvents(player: Player, events: Player.Events) {
             val s = sample ?: return
-            if (player.playbackState != Player.STATE_BUFFERING) seeking = false
-            s.meter.state(!seeking && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING, SystemClock.elapsedRealtime())
+            s.meter.state(player.isPlaying, player.playWhenReady && player.playbackState == Player.STATE_BUFFERING &&
+                player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE, SystemClock.elapsedRealtime())
         }
         override fun onRenderedFirstFrame() {
             sample?.meter?.frame(SystemClock.elapsedRealtime())
@@ -99,9 +119,12 @@ object Diagnostics {
             val t = s.meter
             val first = if (t.firstMs() < 0) "not recorded" else "${t.firstMs()} ms"
             appendLine("${s.kind}   /   First frame $first")
+            val now = SystemClock.elapsedRealtime()
+            val play = if (t.playMs() < 0) "not recorded" else "${t.playMs()} ms"
+            appendLine("Playing after $play • ${t.activeMs(now)/1000}s active")
             appendLine("Video  ${s.video}   /   Audio  ${s.audio}")
             appendLine("Decoder  ${s.decoder}")
-            appendLine("Rebuffers  ${t.stalls()}   /   ${t.stalledMs(SystemClock.elapsedRealtime())} ms")
+            appendLine("Stalls  ${t.stalls()} / ${t.stalledMs(now)} ms  •  Seeks  ${t.seeks()} / ${t.seekMs(now)} ms")
             appendLine("Dropped frames  ${s.dropped}   /   Error  ${if (s.error == 0) "none" else s.error.toString()}")
         }
         val rt = Runtime.getRuntime()

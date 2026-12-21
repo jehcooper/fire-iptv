@@ -93,8 +93,9 @@ object GameMatcher {
     suspend fun quick(game: Game, repo: Repository): List<ChannelMatch> = withContext(Dispatchers.Default) {
         val teams = teamWords(game)
         val (leagueCats, sportCats) = categoriesFor(game, repo)
-        val lower = repo.lowerNames
-        val norm = repo.normNames
+        val index = repo.matchIndex()
+        val lower = index.lower
+        val norm = index.norm
         val best = HashMap<String, ChannelMatch>()
         fun offer(key: String, m: () -> ChannelMatch?) {
             val cur = best[key]

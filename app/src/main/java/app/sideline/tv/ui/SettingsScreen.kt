@@ -1134,11 +1134,14 @@ private fun DiagnosticsDialog(onDone: () -> Unit, speed: () -> Unit, log: () -> 
                 Text("Diagnostics centre", color = C.Gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Row(Modifier.fillMaxWidth().weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(report.lines()) { line ->
-                            Text(line, color = C.Text, fontSize = 14.sp, lineHeight = 18.sp,
-                                modifier = Modifier.focusable(enabled = trends))
+                        items(report.lines().chunked(3)) { group ->
+                            var focused by remember { mutableStateOf(false) }
+                            Text(group.joinToString("\n"), color = if (focused) C.Gold else C.Text,
+                                fontSize = 14.sp, lineHeight = 18.sp,
+                                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.focusable())
+
                         }
-                        item { Text(if (trends) "Up to 20 playback starts. Web trailers excluded. Resets on app restart."
+                        item { Text(if (trends) "▲▼ Scroll • Last 20 native starts since launch. Seeks excluded from stalls."
                             else "Latest native player session since launch. Web trailers are excluded.",
                             color = C.Muted, fontSize = 12.sp) }
                     }
