@@ -1,0 +1,8 @@
+// Extra dependencies for the beta test run only.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.dependencies.add('testImplementation', 'junit:junit:4.13.2')
+        }
+    }
+}

@@ -40,15 +40,15 @@ class XtreamClient(val account: Account) {
      * Big lists (channels, movies, series): saved to the stick after each download so the next launch can
      * show them instantly from [fromCache], then refresh from the provider in the background.
      */
-    private suspend fun <T> listCall(action: String, fromCache: Boolean, read: (JsonElement) -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T : Any> listCall(action: String, fromCache: Boolean, read: (JsonObject) -> T?): List<T> = withContext(Dispatchers.IO) {
         val f = Net.cacheDir?.let { java.io.File(it, "${account.id}_$action.json") }
         if (fromCache) {
             if (f == null || !f.exists()) throw NoCache()
-            return@withContext bigListLock.withLock { read(Net.json.parseToJsonElement(f.readText())) }
+            return@withContext bigListLock.withLock { readCatalogue(Net.json, f.inputStream(), read) }
         }
         if (f == null) {
             val text = Net.getText(apiUrl(action))
-            return@withContext bigListLock.withLock { read(Net.json.parseToJsonElement(text.ifBlank { "null" })) }
+            return@withContext bigListLock.withLock { readCatalogue(Net.json, text.byteInputStream(), read) }
         }
         // Downloaded straight to the stick (several lists can download at once), then read one at a time:
         // reading a big list takes a lot of memory, and several at once could run the stick out of memory.
@@ -62,10 +62,8 @@ class XtreamClient(val account: Account) {
         try {
             Net.download(apiUrl(action), tmp)
             bigListLock.withLock {
-                val el = Net.json.parseToJsonElement(tmp.readText().ifBlank { "null" })
-                val out = read(el)
-                // Only a proper list replaces the saved copy (an error message from the provider doesn't).
-                if (el is kotlinx.serialization.json.JsonArray) tmp.renameTo(f)
+                val out = readCatalogue(Net.json, tmp.inputStream(), read)
+                if (!tmp.renameTo(f)) tmp.delete()
                 out
             }
         } finally { tmp.delete() }
@@ -97,17 +95,17 @@ class XtreamClient(val account: Account) {
         AccountStatus(false, "Couldn't reach the server: ${e.message}")
     }
 
-    private fun categories(el: JsonElement) = el.arr()?.mapNotNull { it.obj() }?.mapNotNull { o ->
-        val id = o.s("category_id") ?: return@mapNotNull null
-        Category(account.id, id, o.s("category_name") ?: "Other")
-    } ?: emptyList()
+    private fun categories(o: JsonObject): Category? {
+        val id = o.s("category_id") ?: return null
+        return Category(account.id, id, o.s("category_name") ?: "Other")
+    }
 
     suspend fun liveCategories(fromCache: Boolean = false) = listCall("get_live_categories", fromCache) { categories(it) }
     suspend fun vodCategories(fromCache: Boolean = false) = listCall("get_vod_categories", fromCache) { categories(it) }
     suspend fun seriesCategories(fromCache: Boolean = false) = listCall("get_series_categories", fromCache) { categories(it) }
 
-    suspend fun liveStreams(fromCache: Boolean = false): List<Channel> = listCall("get_live_streams", fromCache) { root -> root.arr()?.mapNotNull { it.obj() }?.mapNotNull { o ->
-        val id = o.i("stream_id") ?: return@mapNotNull null
+    suspend fun liveStreams(fromCache: Boolean = false): List<Channel> = listCall("get_live_streams", fromCache) { o ->
+        val id = o.i("stream_id") ?: return@listCall null
         Channel(
             accountId = account.id,
             streamId = id,
@@ -118,23 +116,23 @@ class XtreamClient(val account: Account) {
             hasArchive = o.b("tv_archive"),
             archiveDays = o.i("tv_archive_duration") ?: 0,
         )
-    } ?: emptyList() }
+    }
 
-    suspend fun vodStreams(fromCache: Boolean = false): List<Movie> = listCall("get_vod_streams", fromCache) { root -> root.arr()?.mapNotNull { it.obj() }?.mapNotNull { o ->
-        val id = o.i("stream_id") ?: return@mapNotNull null
+    suspend fun vodStreams(fromCache: Boolean = false): List<Movie> = listCall("get_vod_streams", fromCache) { o ->
+        val id = o.i("stream_id") ?: return@listCall null
         val name = o.s("name") ?: "Movie $id"
         val year = listOfNotNull(o.s("year"), o.s("release_date"), o.s("releaseDate"), name)
             .firstNotNullOfOrNull { YEAR.find(it)?.value?.toIntOrNull() }
         Movie(account.id, id, name, o.s("stream_icon"), o.s("category_id") ?: "",
             o.s("container_extension") ?: "mp4", o.s("rating"), year, o.l("added") ?: 0)
-    } ?: emptyList() }
+    }
 
-    suspend fun series(fromCache: Boolean = false): List<Series> = listCall("get_series", fromCache) { root -> root.arr()?.mapNotNull { it.obj() }?.mapNotNull { o ->
-        val id = o.i("series_id") ?: return@mapNotNull null
+    suspend fun series(fromCache: Boolean = false): List<Series> = listCall("get_series", fromCache) { o ->
+        val id = o.i("series_id") ?: return@listCall null
         Series(account.id, id, o.s("name") ?: "Series $id", o.s("cover"), o.s("category_id") ?: "", o.s("plot"), o.s("rating"),
             year = (o.s("year") ?: o.s("releaseDate") ?: o.s("release_date"))?.take(4)?.toIntOrNull(),
             added = o.s("last_modified")?.toLongOrNull() ?: 0)
-    } ?: emptyList() }
+    }
 
     /** Audience rating from the provider's series info, if it has one. */
     var lastSeriesRating: String? = null

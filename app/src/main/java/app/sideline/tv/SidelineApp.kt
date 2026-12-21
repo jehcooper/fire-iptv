@@ -16,6 +16,7 @@ import coil.memory.MemoryCache
 class SidelineApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
+        app.sideline.tv.data.Diagnostics.launchStarted()
         ctx = applicationContext
         app.sideline.tv.data.CrashLog.install(this)
         // Each optional start-up step is guarded on its own: one failing (and noted in the problem log)

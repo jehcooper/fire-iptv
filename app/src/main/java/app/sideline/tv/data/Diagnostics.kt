@@ -17,6 +17,31 @@ object Diagnostics {
         var dropped = 0
     }
     private var last: Sample? = null
+    private val recent = ArrayDeque<Sample>()
+    private var startMs = 0L
+    @Volatile private var ready: String? = null
+    fun launchStarted() { startMs = SystemClock.elapsedRealtime() }
+    @Synchronized fun liveReady(cached: Boolean) {
+        if (ready == null && startMs != 0L) {
+            ready = "${SystemClock.elapsedRealtime() - startMs} ms • " + if (cached) "saved" else "network"
+        }
+    }
+
+    fun performance(): String = buildString {
+        val repo = app.sideline.tv.SidelineApp.repo
+        appendLine("Live list ready  ${ready ?: "not loaded"}")
+        appendLine("${repo.channels.value.size} channels • ${repo.movies.value.size} movies • ${repo.series.value.size} series")
+        val (hits, requests, size) = repo.guideStats()
+        appendLine("Basic guide  $hits hits • $requests fetches • $size cached")
+        if (recent.isEmpty()) append("Play a channel or title to collect timings.")
+        else recent.groupBy { it.kind }.forEach { (kind, rows) ->
+            val times = rows.map { it.meter.firstMs() }.filter { it >= 0L }.sorted()
+            val mid = times.size / 2
+            val median = if (times.isEmpty()) "—" else "${(times[mid]+times[(times.size-1)/2])/2} ms"
+            appendLine("$kind  •  ${times.size}/${rows.size} first frames  •  median $median")
+            appendLine("   ${rows.sumOf { it.meter.stalls() }} rebuffers  •  ${rows.count { it.error != 0 }} with errors")
+        }
+    }.trimEnd()
 
     class Monitor(private val player: ExoPlayer) : Player.Listener, AnalyticsListener {
         private var sample: Sample? = null
@@ -28,7 +53,11 @@ object Diagnostics {
         fun begin(kind: String) {
             finish()
             seeking = false
-            sample = Sample(kind).also { last = it }
+            sample = Sample(kind).also {
+                last = it
+                if (recent.size == 20) recent.removeFirst()
+                recent.addLast(it)
+            }
         }
         fun finish() {
             sample?.meter?.state(false, SystemClock.elapsedRealtime())

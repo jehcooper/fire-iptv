@@ -1120,7 +1120,11 @@ private fun ProblemLogDialog(onDismiss: () -> Unit) {
 @Composable
 private fun DiagnosticsDialog(onDone: () -> Unit, speed: () -> Unit, log: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val report = remember { app.sideline.tv.data.Diagnostics.report(buildNumber(context)) }
+    var trends by remember { mutableStateOf(false) }
+    val report = remember(trends) {
+        if (trends) "Beta ${buildNumber(context)} • Since launch\n" + app.sideline.tv.data.Diagnostics.performance()
+        else app.sideline.tv.data.Diagnostics.report(buildNumber(context))
+    }
     val close = remember { FocusRequester() }
     SafeEffect(Unit) { delay(160); runCatching { close.requestFocus() } }
     TvDialog(onDone) {
@@ -1131,9 +1135,11 @@ private fun DiagnosticsDialog(onDone: () -> Unit, speed: () -> Unit, log: () -> 
                 Row(Modifier.fillMaxWidth().weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(report.lines()) { line ->
-                            Text(line, color = C.Text, fontSize = 14.sp, lineHeight = 18.sp)
+                            Text(line, color = C.Text, fontSize = 14.sp, lineHeight = 18.sp,
+                                modifier = Modifier.focusable(enabled = trends))
                         }
-                        item { Text("Latest native player session since launch. Web trailers are excluded.",
+                        item { Text(if (trends) "Up to 20 playback starts. Web trailers excluded. Resets on app restart."
+                            else "Latest native player session since launch. Web trailers are excluded.",
                             color = C.Muted, fontSize = 12.sp) }
                     }
                     Spacer(Modifier.width(18.dp))
@@ -1144,6 +1150,7 @@ private fun DiagnosticsDialog(onDone: () -> Unit, speed: () -> Unit, log: () -> 
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Chip("Close", false, onClick = onDone, modifier = Modifier.focusRequester(close), compact = true)
+                    Chip(if (trends) "Last playback" else "Performance", trends, onClick = { trends = !trends }, compact = true)
                     Chip("Speed test", false, onClick = speed, compact = true)
                     Chip("Problem log", false, onClick = log, compact = true)
                 }

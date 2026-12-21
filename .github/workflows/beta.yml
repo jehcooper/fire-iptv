@@ -25,7 +25,7 @@ jobs:
       - run: node tests/trailer.mjs
       - run: sh tests/guide.sh
       - run: sh tests/playback.sh
-      - run: gradle -PempireBeta=true :app:testReleaseUnitTest :app:assembleRelease --stacktrace
+      - run: gradle -I tests/beta-tests.gradle -PempireBeta=true :app:testReleaseUnitTest :app:assembleRelease --stacktrace
       - name: Sign only the verified beta package
         id: sign
         env:

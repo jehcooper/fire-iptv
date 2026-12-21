@@ -19,7 +19,7 @@ class Repository(private val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.sideline.tv.data.CrashLog.handler)
 
     private val clients = mutableMapOf<String, XtreamClient>()
-    fun client(accountId: String): XtreamClient? {
+    @Synchronized fun client(accountId: String): XtreamClient? {
         val acc = prefs.accounts.value.firstOrNull { it.id == accountId } ?: return null
         val existing = clients[accountId]
         if (existing != null && existing.account == acc) return existing
@@ -56,7 +56,9 @@ class Repository(private val prefs: Prefs) {
     private val epgGate = kotlinx.coroutines.sync.Semaphore(6)
 
     /** TV guide cache: one fetch per channel serves every game we check for 10 minutes. */
-    private val epgCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<EpgItem>>>()
+    private val epgCache = GuideCache<EpgItem>(android.os.SystemClock::elapsedRealtime)
+    fun guideStats() = epgCache.stats()
+    private var previousAccounts: List<Account> = emptyList()
 
     val catchupAvailable: Boolean get() = channels.value.any { it.hasArchive }
 
@@ -99,7 +101,7 @@ class Repository(private val prefs: Prefs) {
     /** What the app is doing right now, step by step (empty when idle). */
     val steps: StateFlow<List<LoadStep>> = _steps
 
-    private fun step(id: String, state: String, detail: String = "") {
+    @Synchronized private fun step(id: String, state: String, detail: String = "") {
         _steps.value = _steps.value.map { if (it.id == id) it.copy(state = state, detail = detail) else it }
     }
 
@@ -140,19 +142,28 @@ class Repository(private val prefs: Prefs) {
         }
     }
 
-    fun refresh() {
+    @Synchronized fun refresh() {
         if (_loading.value) return
+        if (prefs.accounts.value != previousAccounts) {
+            epgCache.clear()
+            clients.clear()
+            previousAccounts = prefs.accounts.value
+        }
         liveAt = System.currentTimeMillis()
         checkAccounts(force = true)
         _loading.value = true
         scope.launch {
-            // Saved copy first (instant), then the provider's latest.
-            if (nothingLoaded) {
-                _steps.value = listOf(LoadStep("cache", "Opening your saved channel and movie lists", "working"))
-                load(fromCache = true)
+            try {
+                if (nothingLoaded) {
+                    _steps.value = listOf(LoadStep("cache", "Opening saved lists", "working"))
+                    load(fromCache = true)
+                }
+                load(fromCache = false)
+                FullGuide.load()
+            } finally {
+                _steps.value = emptyList()
+                _loading.value = false
             }
-            load(fromCache = false)
-            FullGuide.load()
         }
     }
 
@@ -160,7 +171,7 @@ class Repository(private val prefs: Prefs) {
         _loading.value = true
         val errs = java.util.Collections.synchronizedList(mutableListOf<String>())
         val accounts = prefs.accounts.value
-        val n = java.text.NumberFormat.getIntegerInstance()
+        fun count(size: Int) = java.text.NumberFormat.getIntegerInstance().format(size)
         if (!fromCache) {
             _steps.value = accounts.flatMap { a ->
                 listOfNotNull(
@@ -177,7 +188,7 @@ class Repository(private val prefs: Prefs) {
                     try {
                         val c = client(a.id)!!
                         val r = c.liveCategories(fromCache) to c.liveStreams(fromCache)
-                        if (!fromCache) step("live:${a.id}", "done", "${n.format(r.second.size)} channels")
+                        if (!fromCache) step("live:${a.id}", "done", "${count(r.second.size)} channels")
                         r
                     } catch (e: Exception) {
                         if (!fromCache) { errs += "${a.name} (live): ${e.message}"; step("live:${a.id}", "failed", e.message ?: "failed") }
@@ -185,13 +196,15 @@ class Repository(private val prefs: Prefs) {
                     }
                 }
             }
+            // Cached live rows get the single large-file parser first. Keep network downloads parallel.
+            if (fromCache) publishLive(live.awaitAll(), true)
             val vod = accounts.filter { it.useVod }.map { a ->
                 async {
                     if (!fromCache) step("vod:${a.id}", "working", "downloading…")
                     try {
                         val c = client(a.id)!!
                         val r = c.vodCategories(fromCache) to c.vodStreams(fromCache)
-                        if (!fromCache) step("vod:${a.id}", "done", "${n.format(r.second.size)} movies")
+                        if (!fromCache) step("vod:${a.id}", "done", "${count(r.second.size)} movies")
                         r
                     } catch (e: Exception) {
                         if (!fromCache) { errs += "${a.name} (movies): ${e.message}"; step("vod:${a.id}", "failed", e.message ?: "failed") }
@@ -205,7 +218,7 @@ class Repository(private val prefs: Prefs) {
                     try {
                         val c = client(a.id)!!
                         val r = c.seriesCategories(fromCache) to c.series(fromCache)
-                        if (!fromCache) step("series:${a.id}", "done", "${n.format(r.second.size)} series")
+                        if (!fromCache) step("series:${a.id}", "done", "${count(r.second.size)} series")
                         r
                     } catch (e: Exception) {
                         if (!fromCache) { errs += "${a.name} (series): ${e.message}"; step("series:${a.id}", "failed", e.message ?: "failed") }
@@ -213,14 +226,7 @@ class Repository(private val prefs: Prefs) {
                     }
                 }
             }
-            val liveRes = live.awaitAll()
-            val newChannels = liveRes.flatMap { it.second }
-            // Keep what's on screen if a refresh comes back empty (e.g. provider briefly down).
-            if (newChannels.isNotEmpty() || (!fromCache && errs.isEmpty())) {
-                liveCategories.value = liveRes.flatMap { it.first }
-                rawChannels = newChannels
-                applyEdits()
-            }
+            if (!fromCache) publishLive(live.awaitAll(), false)
             val vodRes = vod.awaitAll()
             val newMovies = vodRes.flatMap { it.second }
             if (newMovies.isNotEmpty() || (!fromCache && errs.isEmpty())) {
@@ -236,9 +242,19 @@ class Repository(private val prefs: Prefs) {
         }
         if (!fromCache) {
             _errors.value = errs.toList()
-            _loading.value = false
-            _steps.value = emptyList()
+
         }
+    }
+
+    private fun publishLive(rows: List<Pair<List<Category>, List<Channel>>>, cached: Boolean) {
+        val updated = rows.flatMap { it.second }
+        if (updated.isEmpty() && (cached || prefs.accounts.value.any { it.useLive })) return
+        liveCategories.value = rows.flatMap { it.first }
+        if (updated != rawChannels) {
+            rawChannels = updated
+            applyEdits()
+        }
+        if (channels.value.isNotEmpty()) Diagnostics.liveReady(cached)
     }
 
     fun channel(key: String): Channel? = byKey[key] ?: channels.value.firstOrNull { it.key == key }
@@ -270,10 +286,8 @@ class Repository(private val prefs: Prefs) {
         }
         // You picked a different guide for this channel: the provider's own now & next would be the wrong one.
         if (prefs.guideOverrides.value.containsKey(c.key)) return emptyList()
-        val now = System.currentTimeMillis()
-        epgCache[c.key]?.let { (t, items) -> if (now - t < 10 * 60_000) return items }
-        val items = epgGate.withPermit { client(c.accountId)?.shortEpg(c.streamId, 12) ?: emptyList() }
-        epgCache[c.key] = now to items
-        return items
+        return epgCache.get(c.key) {
+            epgGate.withPermit { client(c.accountId)?.shortEpg(c.streamId, 12) ?: emptyList() }
+        }
     }
 }
