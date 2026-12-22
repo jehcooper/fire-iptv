@@ -18,6 +18,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +80,7 @@ fun GamecastView(g: Game, compact: Boolean = false, modifier: Modifier = Modifie
 @Composable
 fun rememberTeamRanks(g: Game): Pair<app.sideline.tv.sports.TeamRanks.Ranks, app.sideline.tv.sports.TeamRanks.Ranks>? {
     val r by produceSafe<Pair<app.sideline.tv.sports.TeamRanks.Ranks, app.sideline.tv.sports.TeamRanks.Ranks>?>(null, g.id) {
+        delay(400)
         value = try { app.sideline.tv.sports.TeamRanks.forGame(g) } catch (e: Exception) { null }
     }
     return r
@@ -180,14 +184,17 @@ private fun GcStats(
     val (aCol, hCol) = colors(g)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val pre = g.state == "pre"
-        if (header) SectionLabel(if (pre) "Season stats" + (if (ranks != null) " · league rank" else "") else "Team stats" + (if (ranks != null) " · season rank" else ""))
+        if (header) {
+            val scope = if (Leagues.byId(g.leagueId)?.baseId == "ncaaf") "FBS" else "league"
+            SectionLabel((if (pre) "Season stats" else "Game stats") + if (ranks != null) " · $scope season rank" else "")
+        }
         Row(Modifier.fillMaxWidth()) {
             Text(g.away?.abbr ?: "", color = aCol, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text(g.home?.abbr ?: "", color = hCol, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
         cast.stats.take(max).forEach { s ->
             StatBar(s, aCol, hCol,
-                app.sideline.tv.sports.TeamRanks.rankOf(ranks?.first, s.keys), app.sideline.tv.sports.TeamRanks.rankOf(ranks?.second, s.keys), pre)
+                app.sideline.tv.sports.TeamRanks.rankOf(ranks?.first, s.keys + s.label), app.sideline.tv.sports.TeamRanks.rankOf(ranks?.second, s.keys + s.label))
         }
     }
 }
@@ -301,27 +308,28 @@ private fun WinProbability(a: String, h: String, ap: Double, hp: Double, aCol: C
 
 /** One stat: away value · label · home value, with a split bar (bigger share = more). */
 @Composable
-private fun StatBar(s: Gamecast.StatRow, aCol: Color, hCol: Color, rankA: Int? = null, rankB: Int? = null, pre: Boolean = true) {
+private fun StatBar(s: Gamecast.StatRow, aCol: Color, hCol: Color, rankA: Int? = null, rankB: Int? = null) {
+    fun value(text: String, rank: Int?) = buildAnnotatedString {
+        append(text)
+        if (rank != null) withStyle(SpanStyle(color = if (rank <= 5) C.Gold else C.Muted, fontSize = 11.sp)) {
+            append("  #$rank")
+        }
+    }
+    val label = s.label.replace("Per Game", "/game", true).replace("Percentage", "%", true)
+        .replace("Short Handed", "Shorthanded", true)
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(s.away, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.8f))
-            Text(s.label, color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            Text(s.home, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
-        }
-        // League rank under each team's number (season rank; "1st" = best in the league).
-        if (rankA != null || rankB != null) Row(Modifier.fillMaxWidth()) {
-            Text(rankA?.let { (if (pre) "" else "season ") + ordinal(it) } ?: "", color = if ((rankA ?: 99) <= 5) C.Accent else C.Faint,
-                fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text(rankB?.let { (if (pre) "" else "season ") + ordinal(it) } ?: "", color = if ((rankB ?: 99) <= 5) C.Accent else C.Faint,
-                fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+            Text(value(s.away, rankA), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(label, color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1.28f))
+            Text(value(s.home, rankB), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
         val a = s.a ?: 0.0; val b = s.b ?: 0.0
-        if (a + b > 0) Row(Modifier.fillMaxWidth().padding(top = 3.dp).height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 3.dp).height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x22FFFFFF)), contentAlignment = Alignment.CenterEnd) {
-                Box(Modifier.fillMaxWidth((a / (a + b)).toFloat().fracIn(0.02f, 1f)).fillMaxHeight().background(aCol))
+                if (a > 0 && a + b > 0) Box(Modifier.fillMaxWidth((a / (a + b)).toFloat().fracIn(0f, 1f)).fillMaxHeight().background(aCol))
             }
             Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x22FFFFFF)), contentAlignment = Alignment.CenterStart) {
-                Box(Modifier.fillMaxWidth((b / (a + b)).toFloat().fracIn(0.02f, 1f)).fillMaxHeight().background(hCol))
+                if (b > 0 && a + b > 0) Box(Modifier.fillMaxWidth((b / (a + b)).toFloat().fracIn(0f, 1f)).fillMaxHeight().background(hCol))
             }
         }
     }
@@ -370,5 +378,3 @@ private fun DiamondView(d: Gamecast.Diamond) {
         }
     }
 }
-
-private fun ordinal(n: Int) = n.toString() + when { n % 100 in 11..13 -> "th"; n % 10 == 1 -> "st"; n % 10 == 2 -> "nd"; n % 10 == 3 -> "rd"; else -> "th" }

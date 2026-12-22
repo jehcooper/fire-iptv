@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** How a channel was matched. Lower tier = shown first. */
-enum class MatchTier(val label: String) { NAME_BOTH("names both teams"), NAME_ONE("names one team"), GUIDE("TV guide"), BROADCASTER("listed broadcaster") }
+enum class MatchTier(val label: String) { NAME_BOTH("names both teams"), GUIDE("TV guide"), NAME_ONE("names one team"), BROADCASTER("listed broadcaster") }
 
 data class ChannelMatch(val channel: Channel, val tier: MatchTier, val reason: String) {
     val strong get() = tier == MatchTier.NAME_BOTH || tier == MatchTier.GUIDE
@@ -40,6 +40,8 @@ object GameMatcher {
     private val cacheList = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val inFlight = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
+    private val coverage = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun coverage(id: String) = coverage[id]
     private val broadcastAliases = mapOf(
         "sn" to listOf("sportsnet"), "sn1" to listOf("sportsnet one", "sportsnet 1"), "sn360" to listOf("sportsnet 360"),
         "sneast" to listOf("sportsnet east"), "snwest" to listOf("sportsnet west"), "snontario" to listOf("sportsnet ontario"),
@@ -49,7 +51,11 @@ object GameMatcher {
         "nhl net" to listOf("nhl network"), "mlb net" to listOf("mlb network"), "nfl net" to listOf("nfl network"),
         "nba tv" to listOf("nba tv"), "usa net" to listOf("usa network"), "peacock" to listOf("peacock"),
         "prime video" to listOf("prime video", "amazon prime"), "fs1" to listOf("fs1", "fox sports 1"),
-        "fs2" to listOf("fs2", "fox sports 2"), "cbssn" to listOf("cbs sports network"),
+        "fs2" to listOf("fs2", "fox sports 2"), "cbssn" to listOf("cbssn", "cbs sports", "cbs sports network"),
+        "secn" to listOf("secn", "sec network"), "sec network" to listOf("secn", "sec network"),
+        "accn" to listOf("accn", "acc network"), "acc network" to listOf("accn", "acc network"),
+        "btn" to listOf("btn", "big ten network", "big 10 network"), "espnu" to listOf("espnu", "espn u"),
+        "espn2" to listOf("espn2", "espn 2"), "espn plus" to listOf("espn+", "espn plus"),
     )
 
     /** How a team can appear in a channel name or guide entry. */
@@ -76,13 +82,16 @@ object GameMatcher {
         repo.liveCategories.value.forEach { cat ->
             val n = " " + cat.name.lowercase().replace(RX_CAT_WORDS, " ") + " "
             val k = cat.accountId + ":" + cat.id
-            if (words.any { w -> n.contains(" ${w.lowercase()} ") || n.contains(" ${w.lowercase()}") && w.length >= 4 }) leagueCats += k
+            if ((league?.path?.contains("college") == true && CollegeSearch.relevant(n, league?.baseId == "ncaaf")) || words.any { w -> n.contains(" ${w.lowercase()} ") || n.contains(" ${w.lowercase()}") && w.length >= 4 }) leagueCats += k
             else if (n.contains("sport") || n.contains(" ppv") || n.contains("event")) sportCats += k
         }
         return leagueCats to sportCats
     }
 
-    fun cached(gameId: String): List<ChannelMatch>? = cache[gameId]?.second
+    fun cached(gameId: String): List<ChannelMatch>? = cache[gameId]?.takeIf {
+        System.currentTimeMillis() - it.first < 600_000 &&
+            cacheList[gameId] == System.identityHashCode(app.sideline.tv.SidelineApp.repo.channels.value)
+    }?.second
 
     /**
      * Instant: channel names + broadcasters, no network. Safe to call for many games.
@@ -92,6 +101,7 @@ object GameMatcher {
      */
     suspend fun quick(game: Game, repo: Repository): List<ChannelMatch> = withContext(Dispatchers.Default) {
         val teams = teamWords(game)
+        val schools = if (Leagues.byId(game.leagueId)?.path?.contains("college") == true) CollegeSearch.Schools(game) else null
         val (leagueCats, sportCats) = categoriesFor(game, repo)
         val index = repo.matchIndex()
         val lower = index.lower
@@ -116,13 +126,18 @@ object GameMatcher {
                 if (loose) anyHits++
             }
             when {
-                anyHits >= 2 -> offer(key) { ChannelMatch(ch, MatchTier.NAME_BOTH, "Channel name mentions both teams" + if (inLeague) " (league category)" else "") }
+                (schools?.both(n) ?: (anyHits >= 2)) -> offer(key) { ChannelMatch(ch, MatchTier.NAME_BOTH, "Channel name mentions both teams" + if (inLeague) " (league category)" else "") }
                 strongHits >= 1 && inSports -> offer(key) { ChannelMatch(ch, MatchTier.NAME_ONE, "Channel name mentions the team") }
             }
         }
         val wanted = game.broadcasts.map { b -> b to (broadcastAliases[b.lowercase().trim()] ?: listOf(b.lowercase().trim())) }
         if (wanted.isNotEmpty()) for ((key, n) in norm) {
-            val hit = wanted.firstOrNull { (_, ws) -> ws.any { w -> n == w || n.startsWith("$w ") || n.contains(" $w ") || n.endsWith(" $w") } }
+            val hit = wanted.firstOrNull { (_, ws) -> ws.any { w ->
+                if (w == "espn+" || w == "espn plus") {
+                    val raw = lower[key].orEmpty()
+                    "espn+" in raw || "espn +" in raw || "espn plus" in raw
+                } else " $w " in " $n "
+            } }
             if (hit != null) offer(key) { repo.channel(key)?.let { ChannelMatch(it, MatchTier.BROADCASTER, "Listed broadcaster: ${hit.first}") } }
         }
         best.values.sortedWith(compareBy({ it.tier }, { if ((it.channel.accountId + ":" + it.channel.categoryId) in leagueCats) 0 else 1 }, { it.channel.name.length })).take(25)
@@ -139,11 +154,22 @@ object GameMatcher {
         val terms = teamTerms(game)
         val (leagueCats, sportCats) = categoriesFor(game, repo)
         val all = repo.channels.value
-        val candidates = (all.filter { (it.accountId + ":" + it.categoryId) in leagueCats }.take(150) +
-            q.filter { it.tier != MatchTier.NAME_BOTH }.map { it.channel } +
-            all.filter { (it.accountId + ":" + it.categoryId) in sportCats }.take(60))
-            .distinctBy { it.key }.take(200)
+        val base = Leagues.byId(game.leagueId)?.baseId
+        val college = base == "ncaaf" || base == "ncaab"
+        val schools = if (college) CollegeSearch.Schools(game) else null
+        fun category(c: Channel) = c.accountId + ":" + c.categoryId
+        val candidates = withContext(Dispatchers.Default) {
+            val targeted = all.filter { category(it) in leagueCats || (college && CollegeSearch.relevant(it.baseName, base == "ncaaf")) }
+            val general = all.filter { category(it) in sportCats }
+            (q.map { it.channel } + CollegeSearch.balanced(targeted, 140) +
+                CollegeSearch.balanced(general, 60)).distinctBy { it.key }.take(200)
+        }
+        val names = repo.liveCategories.value.associate { it.accountId + ":" + it.id to it.name }
+        val sections = candidates.mapNotNull { names[category(it)] }.distinct()
+        coverage[game.id] = "Guide search · ${candidates.size} channels in ${sections.size} categories" +
+            if (sections.isEmpty()) "" else "\n" + sections.joinToString("  ·  ")
 
+        _updates.value = _updates.value + 1
         val windowStart = (game.startMillis / 1000) - 3 * 3600
         val windowEnd = (game.startMillis / 1000) + 4 * 3600
         val gate = Semaphore(6)
@@ -155,7 +181,7 @@ object GameMatcher {
                             repo.epgCached(c).firstOrNull { item ->
                                 val inWindow = game.startMillis == 0L || (item.end >= windowStart && item.start <= windowEnd)
                                 val text = (item.title + " " + item.description).lowercase()
-                                inWindow && terms.any { t -> t.any { text.contains(it) } }
+                                inWindow && (schools?.both(text) ?: terms.any { t -> t.any { text.contains(it) } })
                             }
                         } catch (_: Exception) { null }
                         if (hit != null) ChannelMatch(c, MatchTier.GUIDE, "TV guide: \"${hit.title}\"") else null
@@ -179,9 +205,9 @@ object GameMatcher {
     /** Warm the cache in the background (one game at a time, so the TV stays responsive). */
     fun prefetch(games: List<Game>, repo: Repository) {
         if (repo.channels.value.isEmpty()) return
-        games.filter { g -> cache[g.id]?.let { System.currentTimeMillis() - it.first > 10 * 60_000 } ?: true }
+        games.asSequence().filter { g -> cached(g.id) == null }
             .filter { inFlight.add(it.id) }
-            .take(10)
+            .take(10).toList()
             .let { todo ->
                 if (todo.isEmpty()) return
                 scope.launch {

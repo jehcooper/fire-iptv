@@ -145,12 +145,15 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     }
 
     fun isMine(g: Game) = g.competitors.any { Leagues.teamKey(g.leagueId, it.id) in favTeams }
-    val bySport = if (sport == "all") all else board[sport].orEmpty()
-    val byFav = when (favF) {
-        FavFilter.ALL -> bySport
-        FavFilter.MINE -> bySport.filter { isMine(it) }
-        FavFilter.FOLLOWED -> bySport.filter { it.id in followed || it.id in pinned }
+    fun filtered(games: List<Game>) = when (favF) {
+        FavFilter.ALL -> games
+        FavFilter.MINE -> games.filter { isMine(it) }
+        FavFilter.FOLLOWED -> games.filter { it.id in followed || it.id in pinned }
     }
+    val pool = remember(board, favF, favTeams, followed, pinned) {
+        board.mapValues { filtered(it.value.distinctBy { g -> g.id }) } + ("all" to filtered(all))
+    }
+    val byFav = pool[sport].orEmpty()
     val counts = mapOf(
         StateFilter.ALL to byFav.size,
         StateFilter.LIVE to byFav.count { it.isLive },
@@ -175,21 +178,69 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     }
     val shownGames = remember(sections) { sections.flatMap { it.second } }
     val shown = shownGames.firstOrNull { it.id == shownId } ?: shownGames.firstOrNull()
-    val sportName = if (sport == "all") "All sports" else Leagues.byId(sport)?.name ?: sport
+    val shortcuts = remember(pool, leagues, sport) {
+        listOf("all") + leagues.map { it.id }.distinct().filter { it == sport || pool[it].orEmpty().isNotEmpty() }
+            .sortedBy { when (it) { "epl" -> 0; "ncaaf" -> 1; "ncaab" -> 2; else -> 3 } }
+    }
+    fun selectLeague(id: String) {
+        sport = id
+        shownId = null
+        val games = pool[id].orEmpty()
+        if (games.none { when (stateF) {
+            StateFilter.ALL -> true
+            StateFilter.LIVE -> it.isLive
+            StateFilter.UPCOMING -> it.state == "pre"
+            StateFilter.FINAL -> it.isFinal
+        } }) stateF = StateFilter.ALL
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            if (tables == null) {
-                Chip("${stateF.label} (${counts[stateF] ?: 0}) ▾", stateF != StateFilter.ALL, onClick = { picker = "state" }, compact = true)
-                Chip("$sportName ▾", sport != "all", onClick = { picker = "sport" }, compact = true)
+        if (tables == null) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(6.dp)) {
+                items(StateFilter.values().toList(), key = { it.name }) { f ->
+                    Chip("${f.label}  ${counts[f] ?: 0}", stateF == f,
+                        onClick = { stateF = f; shownId = null }, compact = true)
+                }
+                item { Chip("${favF.label} ▾", favF != FavFilter.ALL, { picker = "fav" }, compact = true) }
+                item { Chip("Tables ▾", false, { picker = "tables" }, compact = true) }
+                item { Chip("Settings", false, { goTo(Tab.Settings) }, compact = true) }
             }
-            Chip(if (tables != null) "Tables: ${Leagues.byId(tables!!)?.name ?: ""} ▾" else "Tables ▾", tables != null,
-                onClick = { picker = "tables" }, compact = true)
-            if (tables == null) Chip("${favF.label} ▾", favF != FavFilter.ALL, onClick = { picker = "fav" }, compact = true)
-            Chip("⚙", false, onClick = { goTo(Tab.Settings) }, compact = true)
-            Text(if (tables != null) "Back to return" else "OK  Details    ≡  Alerts",
-                modifier = Modifier.padding(top = 7.dp), color = C.Muted, fontSize = 12.sp)
+            val strip = rememberLazyListState()
+            SafeEffect(sport) {
+                val index = shortcuts.indexOf(sport)
+                if (index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.index == index + 1 })
+                    strip.scrollToItem(index)
+            }
+            LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)) {
+                item { Chip("Leagues ▾", false, { picker = "sport" }, compact = true) }
+                items(shortcuts, key = { it }) { id ->
+                    val league = Leagues.byId(id)
+                    val name = when {
+                        id == "all" -> "All sports"
+                        id == "epl" -> "Premier League"
+                        id.startsWith(Leagues.CONF_PREFIX) -> league?.name ?: id
+                        else -> league?.tag ?: id
+                    }
+                    val games = pool[id].orEmpty()
+                    val live = games.count { it.isLive }
+                    val next = games.count { it.state == "pre" }
+                    val done = games.count { it.isFinal }
+                    val summary = listOfNotNull(if (live > 0) "$live live" else null,
+                        if (next > 0) "$next upcoming" else null,
+                        if (stateF == StateFilter.FINAL || next + live == 0) "$done final" else null).joinToString(" · ")
+                    FocusCard(onClick = { selectLeague(id) }, shape = RoundedCornerShape(9.dp), scaleOnFocus = 1.02f) { focused ->
+                        Column(Modifier.background(if (id == sport) C.Gold.copy(alpha = 0.16f) else C.Surface)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)) {
+                            Text(name, color = if (id == sport || focused) C.Gold else C.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(summary, color = if (live > 0) C.Text else C.Muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        } else {
+            Chip("Tables  ·  ${Leagues.byId(tables!!)?.name.orEmpty()} ▾", true, { picker = "tables" },
+                modifier = Modifier.padding(8.dp), compact = true)
         }
 
         val t = tables
@@ -197,12 +248,12 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
             TablesView(t, remember(favTeams) { favTeams.map { it.substringAfter('|') }.toSet() })
         } else if (shownGames.isEmpty()) {
             EmptyState("No games here", if (board.isEmpty()) "Loading scores…" else "Nothing matches these filters right now. Try “All games” or “All sports”.")
-        } else Row(Modifier.fillMaxSize()) {
+        } else androidx.compose.runtime.key(sport, stateF, favF) { Row(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.weight(1.05f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
                 sections.forEach { (title, list) ->
                     item(key = "h-$title") {
-                        Text("$title · ${list.size}", color = if (title == "Live") C.Live else C.Muted, fontSize = 13.sp,
+                        Text("${Leagues.byId(sport)?.name ?: "All sports"}  ·  $title  ${list.size}", color = if (title == "Live") C.Live else C.Muted, fontSize = 13.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp))
                     }
                     items((list).distinctBy { it.id }, key = { it.id }) { g ->
@@ -226,15 +277,14 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                     }
                 }
             }
-        }
+        } }
     }
 
     when (picker) {
-        "state" -> PickDialog("Show", StateFilter.values().map { it.name to "${it.label} (${counts[it] ?: 0})" }, stateF.name,
-            onPick = { stateF = StateFilter.valueOf(it); picker = null }, onDismiss = { picker = null })
-        "sport" -> PickDialog("Sport / league", listOf("all" to "All sports (${all.size})") + leagues.map { l ->
-                val n = board[l.id].orEmpty(); l.id to "${l.name} (${n.size}${n.count { it.isLive }.let { if (it > 0) " · $it live" else "" }})"
-            }, sport, onPick = { sport = it; picker = null }, onDismiss = { picker = null })
+        "sport" -> PickDialog("Choose a league", (listOf("all") + leagues.map { it.id }.distinct()).map { id ->
+            val games = pool[id].orEmpty()
+            id to "${Leagues.byId(id)?.name ?: "All sports"}  ·  ${games.count { it.isLive }} live  ·  ${games.count { it.state == "pre" }} upcoming  ·  ${games.count { it.isFinal }} final"
+        }, sport, onPick = { selectLeague(it); picker = null }, onDismiss = { picker = null })
         "fav" -> PickDialog("Teams", FavFilter.values().map { it.name to it.label }, favF.name,
             onPick = { favF = FavFilter.valueOf(it); picker = null }, onDismiss = { picker = null })
         "tables" -> {
@@ -398,7 +448,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
                     }
                 }
                 matches.isEmpty() -> item(key = "ch-none") {
-                    Text("No channel match yet. Try the sports categories in Live TV.", color = C.Muted, fontSize = 13.sp)
+                    Text(if (GameMatcher.cached(game.id) == null) "Checking programme listings…" else "No match yet. See Full details → Guide categories.", color = C.Muted, fontSize = 13.sp)
                 }
                 else -> items((matches.take(8)).distinctBy { "ch-" + it.channel.key }, key = { "ch-" + it.channel.key }) { m ->
                     MatchRow(m, onClick = { Play.channel(ctx, m.channel, matches.map { it.channel }) })
@@ -433,7 +483,7 @@ internal fun PickDialog(title: String, options: List<Pair<String, String>>, sele
                             shape = RoundedCornerShape(10.dp), scaleOnFocus = 1.02f) { _ ->
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (key == selected) "✓" else "", color = C.Accent, fontSize = 15.sp, modifier = Modifier.width(22.dp))
-                                Text(label, color = C.Text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(label, color = C.Text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -501,14 +551,16 @@ fun liveGame(game: Game): Game {
 @Composable
 fun rememberMatches(game: Game): List<ChannelMatch>? {
     val updates by GameMatcher.updates.collectAsState()
+    val channels by SidelineApp.repo.channels.collectAsState()
     var quick by remember(game.id) { mutableStateOf<List<ChannelMatch>?>(null) }
-    SafeEffect(game.id) {
+    SafeEffect(game.id, channels, game.broadcasts) {
+        quick = null
         if (GameMatcher.cached(game.id) == null) {
             quick = GameMatcher.quick(game, SidelineApp.repo)
             GameMatcher.prefetch(listOf(game), SidelineApp.repo)
         }
     }
-    return remember(updates, quick, game.id) { GameMatcher.cached(game.id) ?: quick }
+    return remember(updates, quick, game.id, channels) { GameMatcher.cached(game.id) ?: quick }
 }
 
 @Composable
@@ -581,6 +633,15 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
     val spoilerFree by prefs.spoilerFree.collectAsState()
     val live = liveGame(game)
     val matches = rememberMatches(live)
+    var inspect by remember(live.id) { mutableStateOf(false) }
+    val revision by GameMatcher.updates.collectAsState()
+    val audit = remember(revision, live.id) { GameMatcher.coverage(live.id) }
+    if (inspect) {
+        val rows = audit?.substringAfter("\n", "")?.split("  ·  ")?.filter { it.isNotBlank() }.orEmpty()
+        PickDialog(audit?.substringBefore("\n") ?: "Checking the TV guide…",
+            listOf("close" to "Return to game") + rows.mapIndexed { i, name -> i.toString() to name },
+            "close", onPick = { inspect = false }, onDismiss = { inspect = false })
+    }
     val first = remember { FocusRequester() }
     var detail by remember(game.id) { mutableStateOf<app.sideline.tv.sports.GameDetail?>(null) }
     val cast = if (spoilerFree) null else rememberGamecast(live)
@@ -620,7 +681,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
                     Chip(if (live.id in pinned) "📌 Pinned" else "📌 Pin score", live.id in pinned,
                         onClick = { prefs.togglePin(live.id) })
                     if (live.isFinal) RecapChip(live)
-                    Text("Pinned scores show along the bottom while you watch.", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    if (!live.isFinal) Chip("Guide categories", false, { inspect = true }, compact = true)
                     Spacer(Modifier.height(12.dp))
                     Text(if (live.isFinal) "Related live channels  ·  no replay" else "Possible channels", color = C.Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(6.dp))
