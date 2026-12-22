@@ -29,6 +29,16 @@ class Repository(private val prefs: Prefs) {
         return XtreamClient(acc).also { clients[accountId] = it }
     }
 
+    private val revision = MutableStateFlow(0L)
+    val liveRevision: StateFlow<Long> = revision
+    private val livePending = MutableStateFlow(false)
+    val loadingLive: StateFlow<Boolean> = livePending
+    private val refreshing = MutableStateFlow(false)
+    val refreshingLive: StateFlow<Boolean> = refreshing
+    private val liveMessage = MutableStateFlow("")
+    val refreshMessage: StateFlow<String> = liveMessage
+    private var nextRetry = 0L
+    private var fullRequest = 0L
     val liveCategories = MutableStateFlow<List<Category>>(emptyList())
     val channels = MutableStateFlow<List<Channel>>(emptyList())
     val vodCategories = MutableStateFlow<List<Category>>(emptyList())
@@ -114,6 +124,7 @@ class Repository(private val prefs: Prefs) {
         index = next
         previous?.cancel()
         channels.value = visible
+        revision.value++
         next.start()
     }
 
@@ -156,20 +167,38 @@ class Repository(private val prefs: Prefs) {
 
     /** Live channel list only, re-downloaded when older than [maxAgeMs] (event channels are renamed daily). */
     @Volatile private var liveAt = 0L
-    fun refreshLiveIfOlder(maxAgeMs: Long) {
-        if (_loading.value || System.currentTimeMillis() - liveAt < maxAgeMs) return
-        liveAt = System.currentTimeMillis()
-        // Quietly re-download just the live channel lists (fast; movies and series are left alone).
+    @Synchronized fun refreshLiveIfOlder(maxAgeMs: Long) {
+        if (System.currentTimeMillis() - liveAt >= maxAgeMs) refreshSports()
+    }
+
+    /** Retry a sparse search once per cooldown. A manual refresh also skips movie and series feeds. */
+    @Synchronized fun refreshSports(manual: Boolean = false) {
+        if (livePending.value || refreshing.value) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!manual && now < nextRetry) return
+        val accounts = prefs.accounts.value.filter { it.useLive }
+        if (accounts.isEmpty()) { liveMessage.value = "No live provider enabled"; return }
+        val request = fullRequest
+        nextRetry = now + 300_000
+        refreshing.value = true
+        liveMessage.value = ""
         scope.launch {
-            val res = prefs.accounts.value.filter { it.useLive }.mapNotNull { a ->
-                try { val c = client(a.id) ?: return@mapNotNull null; c.liveCategories(false) to c.liveStreams(false) } catch (e: Exception) { null }
-            }
-            val chans = res.flatMap { it.second }
-            if (chans.isNotEmpty()) {
-                liveCategories.value = res.flatMap { it.first }
-                rawChannels = chans
-                applyEdits()
-            }
+            try {
+                val rows = accounts.map { a ->
+                    try {
+                        val c = client(a.id) ?: error("Account removed")
+                        c.liveCategories(false) to c.liveStreams(false)
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { emptyList<Category>() to emptyList<Channel>() }
+                }
+                synchronized(this@Repository) {
+                    if (request == fullRequest && accounts == prefs.accounts.value.filter { it.useLive }) {
+                        publishLive(rows, false, now, accounts.map { it.id })
+                        liveMessage.value = if (rows.any { it.first.isEmpty() || it.second.isEmpty() })
+                            "Incomplete refresh · kept available channels" else "Refreshed · ${channels.value.size} live channels"
+                    }
+                }
+            } finally { refreshing.value = false }
         }
     }
 
@@ -180,7 +209,9 @@ class Repository(private val prefs: Prefs) {
             clients.clear()
             previousAccounts = prefs.accounts.value
         }
-        liveAt = System.currentTimeMillis()
+        fullRequest++
+        livePending.value = true
+        liveMessage.value = ""
         checkAccounts(force = true)
         _loading.value = true
         scope.launch {
@@ -192,6 +223,7 @@ class Repository(private val prefs: Prefs) {
                 load(fromCache = false)
                 FullGuide.load()
             } finally {
+                livePending.value = false
                 _steps.value = emptyList()
                 _loading.value = false
             }
@@ -229,7 +261,7 @@ class Repository(private val prefs: Prefs) {
                 }
             }
             // Cached live rows get the single large-file parser first. Keep network downloads parallel.
-            if (fromCache) publishLive(live.awaitAll(), true, liveStart)
+            if (fromCache) publishLive(live.awaitAll(), true, liveStart, accounts.filter { it.useLive }.map { it.id })
             val vod = accounts.filter { it.useVod }.map { a ->
                 async {
                     if (!fromCache) step("vod:${a.id}", "working", "downloading…")
@@ -258,7 +290,10 @@ class Repository(private val prefs: Prefs) {
                     }
                 }
             }
-            if (!fromCache) publishLive(live.awaitAll(), false, liveStart)
+            if (!fromCache) {
+                publishLive(live.awaitAll(), false, liveStart, accounts.filter { it.useLive }.map { it.id })
+                livePending.value = false
+            }
             val vodRes = vod.awaitAll()
             val newMovies = vodRes.flatMap { it.second }
             if (newMovies.isNotEmpty() || (!fromCache && errs.isEmpty())) {
@@ -278,14 +313,23 @@ class Repository(private val prefs: Prefs) {
         }
     }
 
-    private fun publishLive(rows: List<Pair<List<Category>, List<Channel>>>, cached: Boolean, liveStart: Long) {
+    @Synchronized private fun publishLive(rows: List<Pair<List<Category>, List<Channel>>>, cached: Boolean,
+        liveStart: Long, ids: List<String>) {
         val readEnd = android.os.SystemClock.elapsedRealtime()
-        val updated = rows.flatMap { it.second }
-        if (updated.isEmpty() && (cached || prefs.accounts.value.any { it.useLive })) return
-        liveCategories.value = rows.flatMap { it.first }
+        if (ids != prefs.accounts.value.filter { it.useLive }.map { it.id }) return
+        val (categories, updated) = mergeLive(ids, rows, liveCategories.value, rawChannels)
+        if (cached && updated.isEmpty()) return
+        if (!cached) {
+            liveAt = if (rows.all { it.first.isNotEmpty() && it.second.isNotEmpty() }) System.currentTimeMillis() else 0L
+            epgCache.clear()
+        }
+        liveCategories.value = categories
         if (updated != rawChannels) {
             rawChannels = updated
             applyEdits()
+        } else {
+            // StateFlow suppresses equal channel lists. The categories and guide may still be different.
+            revision.value++
         }
         if (channels.value.isNotEmpty()) Diagnostics.liveReady(cached, liveStart, readEnd)
     }

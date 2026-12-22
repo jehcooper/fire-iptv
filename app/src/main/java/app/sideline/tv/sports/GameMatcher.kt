@@ -33,15 +33,17 @@ data class ChannelMatch(val channel: Channel, val tier: MatchTier, val reason: S
 object GameMatcher {
     private val RX_CAT_WORDS = Regex("[^a-z0-9+]+")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + app.sideline.tv.data.CrashLog.handler)
-    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<ChannelMatch>>>()
+    private fun revision() = app.sideline.tv.SidelineApp.repo.liveRevision.value
+    private val cache = SearchCache<Pair<Long, List<ChannelMatch>>>(::revision)
     private val _updates = MutableStateFlow(0)
     /** Bumps whenever new results land, so open screens can re-read [cached]. */
     val updates: StateFlow<Int> = _updates
-    private val cacheList = java.util.concurrent.ConcurrentHashMap<String, Int>()
-    private val inFlight = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val inFlight = java.util.Collections.synchronizedSet(mutableSetOf<Pair<Long, String>>())
+    data class Coverage(val total: Int, val candidates: Int, val categories: List<String>)
+    private val coverage = SearchCache<Coverage>(::revision)
+    fun coverage(id: String) = coverage.get(id)
+    @Synchronized private fun changed() { _updates.value++ }
 
-    private val coverage = java.util.concurrent.ConcurrentHashMap<String, String>()
-    fun coverage(id: String) = coverage[id]
     private val broadcastAliases = mapOf(
         "sn" to listOf("sportsnet"), "sn1" to listOf("sportsnet one", "sportsnet 1"), "sn360" to listOf("sportsnet 360"),
         "sneast" to listOf("sportsnet east"), "snwest" to listOf("sportsnet west"), "snontario" to listOf("sportsnet ontario"),
@@ -88,9 +90,8 @@ object GameMatcher {
         return leagueCats to sportCats
     }
 
-    fun cached(gameId: String): List<ChannelMatch>? = cache[gameId]?.takeIf {
-        System.currentTimeMillis() - it.first < 600_000 &&
-            cacheList[gameId] == System.identityHashCode(app.sideline.tv.SidelineApp.repo.channels.value)
+    fun cached(gameId: String): List<ChannelMatch>? = cache.get(gameId)?.takeIf {
+        System.currentTimeMillis() - it.first < 600_000
     }?.second
 
     /**
@@ -147,9 +148,8 @@ object GameMatcher {
      * Full search: quick results + the TV guide of every channel in the league's own categories
      * (then general sports categories). Cached for 10 minutes, or until the channel list changes.
      */
-    suspend fun full(game: Game, repo: Repository): List<ChannelMatch> {
-        val listId = System.identityHashCode(repo.channels.value)
-        cache[game.id]?.let { (t, r) -> if (System.currentTimeMillis() - t < 10 * 60_000 && cacheList[game.id] == listId) return r }
+    private suspend fun full(game: Game, repo: Repository, version: Long) {
+        if (version != revision() || cached(game.id) != null) return
         val q = quick(game, repo)
         val terms = teamTerms(game)
         val (leagueCats, sportCats) = categoriesFor(game, repo)
@@ -166,10 +166,8 @@ object GameMatcher {
         }
         val names = repo.liveCategories.value.associate { it.accountId + ":" + it.id to it.name }
         val sections = candidates.mapNotNull { names[category(it)] }.distinct()
-        coverage[game.id] = "Guide search · ${candidates.size} channels in ${sections.size} categories" +
-            if (sections.isEmpty()) "" else "\n" + sections.joinToString("  ·  ")
-
-        _updates.value = _updates.value + 1
+        if (!coverage.put(game.id, version, Coverage(all.size, candidates.size, sections))) return
+        changed()
         val windowStart = (game.startMillis / 1000) - 3 * 3600
         val windowEnd = (game.startMillis / 1000) + 4 * 3600
         val gate = Semaphore(6)
@@ -177,6 +175,7 @@ object GameMatcher {
             candidates.map { c ->
                 async(Dispatchers.IO) {
                     gate.withPermit {
+                        if (revision() != version) return@withPermit null
                         val hit = try {
                             repo.epgCached(c).firstOrNull { item ->
                                 val inWindow = game.startMillis == 0L || (item.end >= windowStart && item.start <= windowEnd)
@@ -196,23 +195,21 @@ object GameMatcher {
         }
         val result = merged.values.sortedWith(compareBy({ it.tier },
             { if ((it.channel.accountId + ":" + it.channel.categoryId) in leagueCats) 0 else 1 }, { it.channel.name.length })).take(20)
-        cache[game.id] = System.currentTimeMillis() to result
-        cacheList[game.id] = listId
-        _updates.value = _updates.value + 1
-        return result
+        if (cache.put(game.id, version, System.currentTimeMillis() to result)) changed()
     }
 
     /** Warm the cache in the background (one game at a time, so the TV stays responsive). */
     fun prefetch(games: List<Game>, repo: Repository) {
         if (repo.channels.value.isEmpty()) return
+        val version = repo.liveRevision.value
         games.asSequence().filter { g -> cached(g.id) == null }
-            .filter { inFlight.add(it.id) }
+            .filter { inFlight.add(version to it.id) }
             .take(10).toList()
             .let { todo ->
                 if (todo.isEmpty()) return
                 scope.launch {
                     todo.forEach { g ->
-                        try { full(g, repo) } catch (_: Exception) {} finally { inFlight.remove(g.id) }
+                        try { full(g, repo, version) } catch (_: Exception) {} finally { inFlight.remove(version to g.id) }
                     }
                 }
             }

@@ -550,17 +550,27 @@ fun liveGame(game: Game): Game {
 /** Channel matches for a game: instant results first, TV-guide results fill in without blocking. */
 @Composable
 fun rememberMatches(game: Game): List<ChannelMatch>? {
+    val repo = SidelineApp.repo
     val updates by GameMatcher.updates.collectAsState()
-    val channels by SidelineApp.repo.channels.collectAsState()
-    var quick by remember(game.id) { mutableStateOf<List<ChannelMatch>?>(null) }
-    SafeEffect(game.id, channels, game.broadcasts) {
-        quick = null
+    val version by repo.liveRevision.collectAsState()
+    val loading by repo.loadingLive.collectAsState()
+    var quick by remember(game.id, version) { mutableStateOf<List<ChannelMatch>?>(null) }
+    SafeEffect(game.id, version, game.broadcasts) {
         if (GameMatcher.cached(game.id) == null) {
-            quick = GameMatcher.quick(game, SidelineApp.repo)
-            GameMatcher.prefetch(listOf(game), SidelineApp.repo)
+            quick = GameMatcher.quick(game, repo)
+            GameMatcher.prefetch(listOf(game), repo)
         }
     }
-    return remember(updates, quick, game.id, channels) { GameMatcher.cached(game.id) ?: quick }
+    val audit = remember(updates, version, game.id) { GameMatcher.coverage(game.id) }
+    SafeEffect(game.id, version, audit, loading) {
+        if (loading || game.isFinal) return@SafeEffect
+        if (repo.channels.value.isEmpty() || (audit != null &&
+            app.sideline.tv.data.needsSportsRetry(audit.total, audit.candidates, audit.categories.size))) {
+            delay(500)
+            repo.refreshSports()
+        }
+    }
+    return remember(updates, quick, game.id, version) { GameMatcher.cached(game.id) ?: quick }
 }
 
 @Composable
@@ -635,12 +645,28 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
     val matches = rememberMatches(live)
     var inspect by remember(live.id) { mutableStateOf(false) }
     val revision by GameMatcher.updates.collectAsState()
-    val audit = remember(revision, live.id) { GameMatcher.coverage(live.id) }
+    val repo = SidelineApp.repo
+    val version by repo.liveRevision.collectAsState()
+    val busy by repo.refreshingLive.collectAsState()
+    val loading by repo.loadingLive.collectAsState()
+    val message by repo.refreshMessage.collectAsState()
+    val audit = remember(revision, version, live.id) { GameMatcher.coverage(live.id) }
     if (inspect) {
-        val rows = audit?.substringAfter("\n", "")?.split("  ·  ")?.filter { it.isNotBlank() }.orEmpty()
-        PickDialog(audit?.substringBefore("\n") ?: "Checking the TV guide…",
-            listOf("close" to "Return to game") + rows.mapIndexed { i, name -> i.toString() to name },
-            "close", onPick = { inspect = false }, onDismiss = { inspect = false })
+        val title = when {
+            busy -> "Refreshing live channels…"
+            audit == null -> if (loading) "Loading channels…" else "Checking the TV guide…"
+            else -> "Guide search · ${audit.candidates} channels · ${audit.categories.size} ${if (audit.categories.size == 1) "category" else "categories"}"
+        }
+        val refresh = when {
+            busy || loading -> "Updating lists…"
+            message.isNotBlank() -> "Refresh live channels · $message"
+            else -> "Refresh live channels"
+        }
+        PickDialog(title,
+            listOf("close" to "Return to game", "refresh" to refresh) +
+                audit?.categories.orEmpty().mapIndexed { i, name -> i.toString() to name },
+            "close", onPick = { if (it == "refresh") repo.refreshSports(manual = true) else inspect = false },
+            onDismiss = { inspect = false })
     }
     val first = remember { FocusRequester() }
     var detail by remember(game.id) { mutableStateOf<app.sideline.tv.sports.GameDetail?>(null) }
