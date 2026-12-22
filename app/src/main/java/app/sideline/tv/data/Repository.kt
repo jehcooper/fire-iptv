@@ -50,6 +50,97 @@ class Repository(private val prefs: Prefs) {
     val loading: StateFlow<Boolean> = _loading
     private val _errors = MutableStateFlow<List<String>>(emptyList())
     val errors: StateFlow<List<String>> = _errors
+    private val issues = mutableMapOf<String, String>()
+    private val retries = mutableMapOf<String, kotlinx.coroutines.Job>()
+    private val syncTimes by lazy { app.sideline.tv.SidelineApp.ctx.getSharedPreferences("provider_sync", 0) }
+
+    @Synchronized fun health(account: Account): List<String> {
+        val feeds = listOfNotNull(if (account.useLive) "Live TV" else null,
+            if (account.useVod) "Movies" else null, if (account.useVod) "Series" else null)
+        val fmt = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault())
+        val base = client(account.id)?.base ?: return emptyList()
+        return listOf(ProviderTraffic.summary(base)) + feeds.map { feed ->
+            val key = "${account.id}|$feed"
+            val at = syncTimes.getLong(key, 0L)
+            val time = if (at > 0) fmt.format(java.util.Date(at)) else "no recorded sync"
+            "$feed  ·  $time" + (issues[key]?.let { "  ·  $it" } ?: "")
+        }
+    }
+
+    @Synchronized private fun outcome(a: Account, feed: String, error: Exception?, attempt: Int = 0) {
+        if (a !in prefs.accounts.value) return
+        val key = "${a.id}|$feed"
+        retries.remove(key)?.cancel()
+        if (error == null) {
+            issues.remove(key)
+            syncTimes.edit().putLong(key, System.currentTimeMillis()).apply()
+        } else if (error is RateLimited && attempt < 3) {
+            issues[key] = "$feed update paused · automatic retry ${attempt + 1} of 3"
+            retries[key] = scope.launch {
+                val job = currentCoroutineContext()[kotlinx.coroutines.Job]
+                val c = client(a.id) ?: return@launch
+                while (true) {
+                    val wait = maxOf(error.retryAt, ProviderTraffic.until(c.base)) - System.currentTimeMillis()
+                    if (wait <= 0 && !_loading.value && !refreshing.value) break
+                    kotlinx.coroutines.delay(wait.coerceIn(500L, 60_000L))
+                }
+                if (synchronized(this@Repository) { retries[key] !== job || a !in prefs.accounts.value }) return@launch
+                try {
+                    val publish: () -> Unit = when (feed) {
+                        "Live TV" -> {
+                            val rows = c.liveCategories() to c.liveStreams()
+                            check(rows.first.isNotEmpty() && rows.second.isNotEmpty())
+                            val applyRows: () -> Unit = {
+                                val ids = prefs.accounts.value.filter { it.useLive }.map { it.id }
+                                val lists = ids.map { if (it == a.id) rows else emptyList<Category>() to emptyList<Channel>() }
+                                publishLive(lists, false, android.os.SystemClock.elapsedRealtime(), ids)
+                                if (ids.none { issues.containsKey("$it|Live TV") && it != a.id }) liveAt = System.currentTimeMillis()
+                            }
+                            applyRows
+                        }
+                        "Movies" -> {
+                            val cats = c.vodCategories()
+                            val rows = c.vodStreams()
+                            check(cats.isNotEmpty() && rows.isNotEmpty())
+                            val applyRows: () -> Unit = {
+                                vodCategories.value = vodCategories.value.filterNot { it.accountId == a.id } + cats
+                                movies.value = movies.value.filterNot { it.accountId == a.id } + rows
+                            }
+                            applyRows
+                        }
+                        else -> {
+                            val cats = c.seriesCategories()
+                            val rows = c.series()
+                            check(cats.isNotEmpty() && rows.isNotEmpty())
+                            val applyRows: () -> Unit = {
+                                seriesCategories.value = seriesCategories.value.filterNot { it.accountId == a.id } + cats
+                                series.value = series.value.filterNot { it.accountId == a.id } + rows
+                            }
+                            applyRows
+                        }
+                    }
+                    synchronized(this@Repository) {
+                        if (retries[key] === job && a in prefs.accounts.value) {
+                            publish()
+                            retries.remove(key)
+                            outcome(a, feed, null)
+                        }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    synchronized(this@Repository) {
+                        if (retries[key] === job) {
+                            retries.remove(key)
+                            outcome(a, feed, e, attempt + 1)
+                        }
+                    }
+                }
+            }
+        } else {
+            issues[key] = "$feed update unavailable" + if (error is RateLimited) " · provider limit" else ""
+        }
+        _errors.value = issues.values.distinct()
+    }
 
     internal class MatchIndex(
         val lower: Map<String, String>, val norm: Map<String, String>,
@@ -175,7 +266,7 @@ class Repository(private val prefs: Prefs) {
     @Synchronized fun refreshSports(manual: Boolean = false) {
         if (livePending.value || refreshing.value) return
         val now = android.os.SystemClock.elapsedRealtime()
-        if (!manual && now < nextRetry) return
+        if (!manual && (now < nextRetry || retries.keys.any { it.endsWith("|Live TV") } || ProviderTraffic.playing)) return
         val accounts = prefs.accounts.value.filter { it.useLive }
         if (accounts.isEmpty()) { liveMessage.value = "No live provider enabled"; return }
         val request = fullRequest
@@ -184,16 +275,22 @@ class Repository(private val prefs: Prefs) {
         liveMessage.value = ""
         scope.launch {
             try {
+                val failures = mutableMapOf<String, Exception>()
                 val rows = accounts.map { a ->
                     try {
                         val c = client(a.id) ?: error("Account removed")
                         c.liveCategories(false) to c.liveStreams(false)
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { emptyList<Category>() to emptyList<Channel>() }
+                    catch (e: Exception) { failures[a.id] = e; emptyList<Category>() to emptyList<Channel>() }
                 }
                 synchronized(this@Repository) {
                     if (request == fullRequest && accounts == prefs.accounts.value.filter { it.useLive }) {
                         publishLive(rows, false, now, accounts.map { it.id })
+                        accounts.forEachIndexed { i, a ->
+                            val incomplete = rows[i].first.isEmpty() || rows[i].second.isEmpty()
+                            val failure = failures[a.id] ?: if (incomplete) java.io.IOException() else null
+                            if (failure !is RateLimited || retries["${a.id}|Live TV"] == null) outcome(a, "Live TV", failure)
+                        }
                         liveMessage.value = if (rows.any { it.first.isEmpty() || it.second.isEmpty() })
                             "Incomplete refresh · kept available channels" else "Refreshed · ${channels.value.size} live channels"
                     }
@@ -205,6 +302,10 @@ class Repository(private val prefs: Prefs) {
     @Synchronized fun refresh() {
         if (_loading.value) return
         if (prefs.accounts.value != previousAccounts) {
+            retries.values.forEach { it.cancel() }
+            retries.clear()
+            issues.clear()
+            _errors.value = emptyList()
             epgCache.clear()
             clients.clear()
             previousAccounts = prefs.accounts.value
@@ -232,7 +333,7 @@ class Repository(private val prefs: Prefs) {
 
     private suspend fun load(fromCache: Boolean) {
         _loading.value = true
-        val errs = java.util.Collections.synchronizedList(mutableListOf<String>())
+
         val accounts = prefs.accounts.value
         fun count(size: Int) = java.text.NumberFormat.getIntegerInstance().format(size)
         if (!fromCache) {
@@ -252,10 +353,14 @@ class Repository(private val prefs: Prefs) {
                     try {
                         val c = client(a.id)!!
                         val r = c.liveCategories(fromCache) to c.liveStreams(fromCache)
+                        if (!fromCache) {
+                            check(r.first.isNotEmpty() && r.second.isNotEmpty())
+                            outcome(a, "Live TV", null)
+                        }
                         if (!fromCache) step("live:${a.id}", "done", "${count(r.second.size)} channels")
                         r
                     } catch (e: Exception) {
-                        if (!fromCache) { errs += "${a.name} (live): ${e.message}"; step("live:${a.id}", "failed", e.message ?: "failed") }
+                        if (!fromCache) { outcome(a, "Live TV", e); step("live:${a.id}", "failed", "Update delayed") }
                         emptyList<Category>() to emptyList<Channel>()
                     }
                 }
@@ -268,10 +373,14 @@ class Repository(private val prefs: Prefs) {
                     try {
                         val c = client(a.id)!!
                         val r = c.vodCategories(fromCache) to c.vodStreams(fromCache)
+                        if (!fromCache) {
+                            check(r.first.isNotEmpty() && r.second.isNotEmpty())
+                            outcome(a, "Movies", null)
+                        }
                         if (!fromCache) step("vod:${a.id}", "done", "${count(r.second.size)} movies")
                         r
                     } catch (e: Exception) {
-                        if (!fromCache) { errs += "${a.name} (movies): ${e.message}"; step("vod:${a.id}", "failed", e.message ?: "failed") }
+                        if (!fromCache) { outcome(a, "Movies", e); step("vod:${a.id}", "failed", "Update delayed") }
                         emptyList<Category>() to emptyList<Movie>()
                     }
                 }
@@ -282,10 +391,14 @@ class Repository(private val prefs: Prefs) {
                     try {
                         val c = client(a.id)!!
                         val r = c.seriesCategories(fromCache) to c.series(fromCache)
+                        if (!fromCache) {
+                            check(r.first.isNotEmpty() && r.second.isNotEmpty())
+                            outcome(a, "Series", null)
+                        }
                         if (!fromCache) step("series:${a.id}", "done", "${count(r.second.size)} series")
                         r
                     } catch (e: Exception) {
-                        if (!fromCache) { errs += "${a.name} (series): ${e.message}"; step("series:${a.id}", "failed", e.message ?: "failed") }
+                        if (!fromCache) { outcome(a, "Series", e); step("series:${a.id}", "failed", "Update delayed") }
                         emptyList<Category>() to emptyList<Series>()
                     }
                 }
@@ -294,22 +407,17 @@ class Repository(private val prefs: Prefs) {
                 publishLive(live.awaitAll(), false, liveStart, accounts.filter { it.useLive }.map { it.id })
                 livePending.value = false
             }
+            val ids = accounts.filter { it.useVod }.map { it.id }
             val vodRes = vod.awaitAll()
-            val newMovies = vodRes.flatMap { it.second }
-            if (newMovies.isNotEmpty() || (!fromCache && errs.isEmpty())) {
-                vodCategories.value = vodRes.flatMap { it.first }
-                movies.value = newMovies
-            }
             val serRes = ser.awaitAll()
-            val newSeries = serRes.flatMap { it.second }
-            if (newSeries.isNotEmpty() || (!fromCache && errs.isEmpty())) {
-                seriesCategories.value = serRes.flatMap { it.first }
-                series.value = newSeries
+            if (prefs.accounts.value == accounts) {
+                val films = retainFeeds(ids, vodRes, vodCategories.value, movies.value) { it.accountId }
+                vodCategories.value = films.first
+                movies.value = films.second
+                val shows = retainFeeds(ids, serRes, seriesCategories.value, series.value) { it.accountId }
+                seriesCategories.value = shows.first
+                series.value = shows.second
             }
-        }
-        if (!fromCache) {
-            _errors.value = errs.toList()
-
         }
     }
 

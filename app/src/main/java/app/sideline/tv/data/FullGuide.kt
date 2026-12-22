@@ -142,7 +142,11 @@ object FullGuide {
                     val f = File(dir, "${id.hashCode()}.xml")
                     if (force || !f.exists() || System.currentTimeMillis() - f.lastModified() > MAX_AGE) {
                         statusIfCurrent("Downloading the TV guide…")
-                        download(url, f)
+                        try {
+                            ProviderTraffic.run(url, "TV guide") { download(url, f) }
+                        } catch (e: RateLimited) {
+                            if (!f.isFile) throw e
+                        }
                     }
                     statusIfCurrent("Reading the TV guide…")
                     parse(f, wanted, from, to, merged, allNames, allNow)
@@ -189,6 +193,7 @@ object FullGuide {
     private fun download(url: String, f: File) {
         val tmp = File(f.path + ".part")
         Net.http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            if (r.code == 429) throw Provider429(r.header("Retry-After"))
             if (!r.isSuccessful) throw RuntimeException("server answered ${r.code}")
             r.body!!.byteStream().use { input -> tmp.outputStream().use { input.copyTo(it, 64 * 1024) } }
         }

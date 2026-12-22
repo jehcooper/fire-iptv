@@ -23,3 +23,13 @@ internal fun mergeLive(
 internal fun needsSportsRetry(total: Int, candidates: Int, categories: Int): Boolean =
     total == 0 || (total >= 100 && (candidates < 5 || categories == 0)) ||
         (total in 1..99 && candidates <= 2 && categories <= 1)
+
+internal fun <T> retainFeeds(ids: List<String>, rows: List<Pair<List<Category>, List<T>>>,
+    previousCats: List<Category>, previous: List<T>, owner: (T) -> String): Pair<List<Category>, List<T>> {
+    val feeds = ids.mapIndexed { i, id ->
+        val fresh = rows[i]
+        if (fresh.second.isEmpty()) previousCats.filter { it.accountId == id } to previous.filter { owner(it) == id }
+        else fresh
+    }
+    return feeds.flatMap { it.first } to feeds.flatMap { it.second }
+}

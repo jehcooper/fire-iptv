@@ -121,13 +121,7 @@ class ScoreWatcher(private val prefs: Prefs) {
         }
         if (finished.isNotEmpty()) prefs.unfollowFinished(finished)
 
-        // Pre-load "Take me to the game" for games you're most likely to open: yours first, then other live games.
-        val all = map.values.flatten().distinctBy { it.id }
-        val soon = System.currentTimeMillis() + 2 * 3600_000L
-        val pinned = prefs.pinnedGames.value
-        val priority = all.filter { (it.isLive || (it.state == "pre" && it.startMillis in 1..soon)) }
-            .sortedWith(compareBy({ !(isWatched(it) || it.id in pinned) }, { !it.isLive }, { it.startMillis }))
-        GameMatcher.prefetch(priority, app.sideline.tv.SidelineApp.repo)
+        // Programme lookups are started only for a selected game, never for the whole board.
     }
 
     private suspend fun detect(prev: Game?, g: Game) {

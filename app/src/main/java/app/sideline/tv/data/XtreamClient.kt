@@ -32,7 +32,7 @@ class XtreamClient(val account: Account) {
     }
 
     private suspend fun call(action: String?, extra: Map<String, String> = emptyMap()): JsonElement =
-        Net.getJson(apiUrl(action, extra))
+        ProviderTraffic.run(base, action ?: "login") { Net.getJson(apiUrl(action, extra)) }
 
     class NoCache : Exception("no saved copy")
 
@@ -54,7 +54,7 @@ class XtreamClient(val account: Account) {
             }
         }
         if (f == null) {
-            val text = Net.getText(apiUrl(action))
+            val text = ProviderTraffic.run(base, action) { Net.getText(apiUrl(action)) }
             return@withContext bigListLock.withLock { readCatalogue(Net.json, text.byteInputStream(), read) }
         }
         // Downloaded straight to the stick (several lists can download at once), then read one at a time:
@@ -67,9 +67,10 @@ class XtreamClient(val account: Account) {
             ?.forEach { try { it.delete() } catch (_: Exception) {} }
         val tmp = java.io.File(f.path + "." + System.nanoTime() + ".tmp")
         try {
-            Net.download(apiUrl(action), tmp)
+            ProviderTraffic.run(base, action) { Net.download(apiUrl(action), tmp) }
             bigListLock.withLock {
                 val out = readCatalogue(Net.json, tmp.inputStream(), read)
+                if (out.isEmpty() && f.length() > 0) throw java.io.IOException("Empty catalogue")
                 if (tmp.renameTo(f)) saveIndex?.invoke(f, out)
                 out
             }

@@ -91,6 +91,7 @@ fun SettingsScreen() {
     var phoneOpen by remember { mutableStateOf(false) }
     val status by SidelineApp.repo.accountStatus.collectAsState()
     SafeEffect(Unit) { SidelineApp.repo.checkAccounts() }
+    var healthOpen by remember { mutableStateOf(false) }
     var diagnostics by remember { mutableStateOf(false) }
     var diagnosticLog by remember { mutableStateOf(false) }
     var speedTest by remember { mutableStateOf(false) }
@@ -398,6 +399,8 @@ fun SettingsScreen() {
                 SectionTitle("Diagnostics centre")
                 Text("Check your last playback session or scan a summary to share from your phone.", color = C.Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
+                Chip("Provider health", false, onClick = { healthOpen = true })
+                Spacer(Modifier.height(6.dp))
                 Chip("Playback report & QR code", false, onClick = { diagnostics = true })
                 Spacer(Modifier.height(14.dp))
                 SectionTitle("Speed test")
@@ -534,6 +537,7 @@ fun SettingsScreen() {
     if (editYoutube) KeyEditor("YouTube key", "From console.cloud.google.com → Credentials (YouTube Data API v3 enabled).", "API key",
         prefs.youtubeKey.value, { prefs.setYoutubeKey(it) }) { editYoutube = false }
     if (phoneOpen) BackupDialog(setup = true) { phoneOpen = false }
+    if (healthOpen) ProviderHealthDialog { healthOpen = false }
     if (diagnostics) DiagnosticsDialog(
         onDone = { diagnostics = false },
         speed = { diagnostics = false; speedTest = true },
@@ -1156,6 +1160,52 @@ private fun DiagnosticsDialog(onDone: () -> Unit, speed: () -> Unit, log: () -> 
                     Chip(if (trends) "Last playback" else "Performance", trends, onClick = { trends = !trends }, compact = true)
                     Chip("Speed test", false, onClick = speed, compact = true)
                     Chip("Problem log", false, onClick = log, compact = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderHealthDialog(close: () -> Unit) {
+    val accounts by SidelineApp.prefs.accounts.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val first = remember { FocusRequester() }
+    var lines by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    SafeEffect(accounts) {
+        while (true) {
+            lines = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val runtime = Runtime.getRuntime()
+                val mb = 1024 * 1024
+                val heap = (runtime.totalMemory() - runtime.freeMemory()) / mb
+                val storage = android.os.StatFs(ctx.filesDir.path).availableBytes / mb
+                listOf("Fire TV  ·  Single-stream playback" to
+                    "App heap  $heap / ${runtime.maxMemory() / mb} MB    ·    Free storage  $storage MB") +
+                    accounts.map { a -> a.name to SidelineApp.repo.health(a).joinToString("\n") }
+            }
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+    SafeEffect(lines.isNotEmpty()) { if (lines.isNotEmpty()) { kotlinx.coroutines.delay(100); first.requestFocus() } }
+    TvDialog(close) {
+        Box(Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxWidth(0.88f).fillMaxHeight(0.88f)
+                .background(C.Surface, RoundedCornerShape(18.dp)).padding(22.dp)) {
+                Text("Provider health", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                Text("Last successful updates  ·  Rate limits since launch  ·  Back to close", color = C.Muted, fontSize = 13.sp)
+                LazyColumn(contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    lines.forEachIndexed { i, row ->
+                        item {
+                            var focus by remember { mutableStateOf(false) }
+                            Column(Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                                .onFocusChanged { focus = it.isFocused }.focusable()
+                                .background(C.Surface2, RoundedCornerShape(10.dp))
+                                .border(2.dp, if (focus) C.Gold else Color.Transparent, RoundedCornerShape(10.dp)).padding(12.dp)) {
+                                Text(row.first, color = C.Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(row.second, color = C.Text, fontSize = 14.sp, lineHeight = 20.sp)
+                            }
+                        }
+                    }
                 }
             }
         }

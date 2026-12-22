@@ -200,13 +200,13 @@ fun LiveScreen() {
         }
         Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f)) {
-            // Preview: muted live picture of the focused channel, with now and next beside it.
+            // Preview: channel logo of the focused channel, with now and next beside it.
             Row(Modifier.fillMaxWidth().height(126.dp).clip(RoundedCornerShape(12.dp)).background(C.Surface)) {
                 LivePreview(focusedCh, Modifier.width(224.dp).fillMaxHeight())
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     val c = focusedCh
                     if (c == null) {
-                        Text("Move through the channels to preview them. OK plays; Menu (≡): favourite, rename, reorder or hide.",
+                        Text("Highlight a channel for programme details. OK plays; Menu (≡): favourite, rename, reorder or hide.",
                             color = C.Muted, fontSize = 13.sp)
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {

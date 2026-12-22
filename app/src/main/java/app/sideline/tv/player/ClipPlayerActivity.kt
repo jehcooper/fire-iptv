@@ -40,8 +40,6 @@ import app.sideline.tv.data.Net
 class ClipPlayerActivity : Activity() {
     companion object {
         fun start(ctx: Context, url: String, title: String, hls: Boolean) {
-            // The live preview on the main screen must let go of the video decoder first.
-            app.sideline.tv.ui.PreviewControl.stop()
             ctx.startActivity(Intent(ctx, ClipPlayerActivity::class.java)
                 .putExtra("url", url).putExtra("title", title).putExtra("hls", hls))
         }

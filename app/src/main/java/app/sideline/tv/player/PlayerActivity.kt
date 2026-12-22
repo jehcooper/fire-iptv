@@ -192,7 +192,9 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        open?.get()?.takeIf { it !== this }?.stopForHandoff()
         open = java.lang.ref.WeakReference(this)
+        app.sideline.tv.data.SpeedTest.playbackStarted()
         val item = Play.pending
         if (item == null) { finish(); return }
 
@@ -237,6 +239,7 @@ class PlayerActivity : ComponentActivity() {
         metrics = Diagnostics.Monitor(player)
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                if (inactive || isFinishing) return
                 try {
                     // Movies/episodes: if subtitles are on, assume they caused it — turn them off and carry on.
                     if (!live && !subsRecoveryTried && subtitlesActive()) {
@@ -383,7 +386,10 @@ class PlayerActivity : ComponentActivity() {
     // ---------- playback ----------
 
     private fun start(url: String, subtitle: java.io.File? = null, positionMs: Long = 0L) {
+        if (inactive || isFinishing) return
+        reconnectJob?.cancel()
         stopTimeshift()
+        player.stop()
         val b = MediaItem.Builder().setUri(url)
         if (url.contains(".m3u8")) b.setMimeType(MimeTypes.APPLICATION_M3U8)
         if (subtitle != null) {
@@ -522,11 +528,21 @@ class PlayerActivity : ComponentActivity() {
         epgJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { epg = repo.epg(c, 3) }
     }
 
+    private var inactive = false
+    internal fun stopForHandoff() {
+        inactive = true
+        stallJob?.cancel(); reconnectJob?.cancel(); steadyJob?.cancel()
+        stopTimeshift()
+        if (::player.isInitialized) player.stop()
+    }
+
     private fun handleFailure(why: String) {
+        if (inactive || isFinishing) return
         stallJob?.cancel()
         steadyJob?.cancel()
         val c = current
         if (live && !catchUp && c != null) {
+            stopTimeshift()
             // 1) Reconnect the same channel, waiting a bit longer each time. The waits matter with a
             //    1-connection subscription: the provider needs a moment to let go of the dropped connection.
             val waits = if (onBackup) listOf(2, 4) else listOf(1, 2, 4, 6, 8)
@@ -606,7 +622,9 @@ class PlayerActivity : ComponentActivity() {
     // ---------- pause & rewind live ----------
 
     private fun startLive(url: String) {
+        if (inactive || isFinishing) return
         stopTimeshift()
+        player.stop()
         if (url.contains(".m3u8")) { start(url); return }
         ts = Timeshift(java.io.File(cacheDir, "timeshift/${System.nanoTime()}"), url)
         playTs(0L)
@@ -1051,24 +1069,29 @@ class PlayerActivity : ComponentActivity() {
     /** Left the app (Home button) while on live TV: let go of the provider connection; tune again on return. */
     private var releasedLive = false
 
+    private var resumePrepared = false
     override fun onStop() {
         super.onStop()
-        if (!::player.isInitialized || isFinishing) return
-        if (live && !catchUp && current != null) {
-            // Cancel the stall / reconnect timers too, or they'd restart the stream while the app is in the background.
-            stallJob?.cancel(); reconnectJob?.cancel(); steadyJob?.cancel()
-            stopTimeshift()
-            player.stop()
-            releasedLive = true
+        if (::player.isInitialized) {
+            releasedLive = live && !catchUp && current != null
+            resumePrepared = !releasedLive && player.currentMediaItem != null
+            stopForHandoff()
         }
+        if (open?.get() === this) app.sideline.tv.data.ProviderTraffic.playing = false
     }
 
     override fun onStart() {
         super.onStart()
+        if (isFinishing || open?.get() !== this) return
+        inactive = false
+        app.sideline.tv.data.SpeedTest.playbackStarted()
         if (releasedLive) {
             releasedLive = false
             pausedAt = null
             current?.let { tune(it, game = curGame) }
+        } else if (resumePrepared) {
+            resumePrepared = false
+            player.prepare()
         }
     }
 
@@ -1076,7 +1099,7 @@ class PlayerActivity : ComponentActivity() {
         metrics?.finish()
         super.onDestroy()
         stopTimeshift()
-        if (open?.get() === this) open = null
+        if (open?.get() === this) { open = null; app.sideline.tv.data.ProviderTraffic.playing = false }
         if (::player.isInitialized) player.release()
     }
 

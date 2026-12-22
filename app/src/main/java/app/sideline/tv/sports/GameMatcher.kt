@@ -38,7 +38,8 @@ object GameMatcher {
     private val _updates = MutableStateFlow(0)
     /** Bumps whenever new results land, so open screens can re-read [cached]. */
     val updates: StateFlow<Int> = _updates
-    private val inFlight = java.util.Collections.synchronizedSet(mutableSetOf<Pair<Long, String>>())
+    private var selected: Pair<Long, String>? = null
+    private var search: kotlinx.coroutines.Job? = null
     data class Coverage(val total: Int, val candidates: Int, val categories: List<String>)
     private val coverage = SearchCache<Coverage>(::revision)
     fun coverage(id: String) = coverage.get(id)
@@ -170,7 +171,7 @@ object GameMatcher {
         changed()
         val windowStart = (game.startMillis / 1000) - 3 * 3600
         val windowEnd = (game.startMillis / 1000) + 4 * 3600
-        val gate = Semaphore(6)
+        val gate = Semaphore(2)
         val guideHits = coroutineScope {
             candidates.map { c ->
                 async(Dispatchers.IO) {
@@ -198,20 +199,17 @@ object GameMatcher {
         if (cache.put(game.id, version, System.currentTimeMillis() to result)) changed()
     }
 
-    /** Warm the cache in the background (one game at a time, so the TV stays responsive). */
-    fun prefetch(games: List<Game>, repo: Repository) {
-        if (repo.channels.value.isEmpty()) return
-        val version = repo.liveRevision.value
-        games.asSequence().filter { g -> cached(g.id) == null }
-            .filter { inFlight.add(version to it.id) }
-            .take(10).toList()
-            .let { todo ->
-                if (todo.isEmpty()) return
-                scope.launch {
-                    todo.forEach { g ->
-                        try { full(g, repo, version) } catch (_: Exception) {} finally { inFlight.remove(version to g.id) }
-                    }
-                }
-            }
+    /** One active guide search. Rapid navigation must not queue hundreds of old requests. */
+    @Synchronized fun prefetch(games: List<Game>, repo: Repository) {
+        val g = games.firstOrNull() ?: return
+        val key = repo.liveRevision.value to g.id
+        if (selected == key && search?.isActive == true) return
+        search?.cancel()
+        selected = key
+        if (repo.channels.value.isEmpty() || cached(g.id) != null) return
+        search = scope.launch {
+            kotlinx.coroutines.delay(450)
+            full(g, repo, key.first)
+        }
     }
 }

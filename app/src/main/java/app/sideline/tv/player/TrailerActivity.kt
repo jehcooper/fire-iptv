@@ -30,7 +30,6 @@ class TrailerActivity : Activity() {
     companion object {
         fun start(ctx: Context, keys: List<String>, names: List<String>, title: String, lengths: List<String> = emptyList()) {
             if (keys.isEmpty()) { Toast.makeText(ctx, "No video found", Toast.LENGTH_SHORT).show(); return }
-            app.sideline.tv.ui.PreviewControl.stop()
             ctx.startActivity(Intent(ctx, TrailerActivity::class.java)
                 .putStringArrayListExtra("keys", ArrayList(keys)).putStringArrayListExtra("names", ArrayList(names))
                 .putStringArrayListExtra("lengths", ArrayList(lengths)).putExtra("title", title))
@@ -38,7 +37,6 @@ class TrailerActivity : Activity() {
 
         /** Plays a video web page (e.g. an NHL goal clip) full screen. */
         fun startPage(ctx: Context, url: String, title: String) {
-            app.sideline.tv.ui.PreviewControl.stop()
             ctx.startActivity(Intent(ctx, TrailerActivity::class.java).putExtra("page", url).putExtra("title", title))
         }
     }

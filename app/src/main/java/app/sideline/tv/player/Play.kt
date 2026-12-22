@@ -29,11 +29,9 @@ object Play {
     var pending: Item? = null
 
     private fun launch(ctx: Context, item: Item) {
-        // Free the stream connection a Live TV preview may be holding before full playback starts.
-        app.sideline.tv.ui.PreviewControl.stop()
         pending = item
         // Only one player at a time (one connection to the provider): close one that's already open.
-        PlayerActivity.open?.get()?.let { if (it !== ctx) it.finish() }
+        PlayerActivity.open?.get()?.let { it.stopForHandoff(); it.finish() }
         ctx.startActivity(Intent(ctx, PlayerActivity::class.java).apply {
             if (ctx !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })

@@ -57,6 +57,7 @@ object Net {
 
     suspend fun getText(url: String): String = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            if (resp.code == 429) throw Provider429(resp.header("Retry-After"))
             if (!resp.isSuccessful) throw RuntimeException("Server answered ${resp.code}")
             resp.body?.string().orEmpty()
         }
@@ -65,6 +66,7 @@ object Net {
     /** Saves a download straight to a file (nothing big held in memory). */
     suspend fun download(url: String, to: java.io.File) = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            if (resp.code == 429) throw Provider429(resp.header("Retry-After"))
             if (!resp.isSuccessful) throw RuntimeException("Server answered ${resp.code}")
             val body = resp.body ?: throw RuntimeException("Empty answer from the server")
             body.byteStream().use { input -> to.outputStream().use { input.copyTo(it, 64 * 1024) } }
@@ -73,6 +75,7 @@ object Net {
 
     suspend fun getJson(url: String): JsonElement = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            if (resp.code == 429) throw Provider429(resp.header("Retry-After"))
             if (!resp.isSuccessful) throw RuntimeException("Server answered ${resp.code}")
             val body = resp.body?.string().orEmpty()
             json.parseToJsonElement(body.ifBlank { "null" })

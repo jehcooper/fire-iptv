@@ -65,7 +65,7 @@ fun ProgramGuide(channels: List<Channel>) {
     SafeEffect(Unit) { while (true) { delay(60_000); tick = System.currentTimeMillis() / 1000 } }
 
     Column(Modifier.fillMaxSize()) {
-        // Top: live preview of the highlighted channel, and the highlighted programme's details.
+        // Top: channel logo for the highlighted channel, and the highlighted programme's details.
         Row(Modifier.fillMaxWidth().height(146.dp)) {
             LivePreview(focused?.first, Modifier.width(260.dp).fillMaxHeight())
             Spacer(Modifier.width(12.dp))

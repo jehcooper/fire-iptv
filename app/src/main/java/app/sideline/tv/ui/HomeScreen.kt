@@ -113,7 +113,12 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         if (app.sideline.tv.data.Tmdb.configured) item(key = "hero") { ForYouHero() }
-        if (errors.isNotEmpty()) item { EmptyState("Some content didn't load", errors.joinToString("\n")) }
+        if (errors.isNotEmpty()) item(key = "provider-status") {
+            Column(Modifier.fillMaxWidth().background(C.Surface).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                errors.forEach { Text(it, color = C.Gold, fontSize = 13.sp) }
+                Text("Settings → Diagnostics centre → Provider health", color = C.Muted, fontSize = 12.sp)
+            }
+        }
         val contMovies = progress.filter { it.kind == "movie" }
         val contSeries = progress.filter { it.kind == "episode" }
         if (contMovies.isNotEmpty()) item {

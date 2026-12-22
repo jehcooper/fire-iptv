@@ -28,6 +28,12 @@ object SpeedTest {
         Net.http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     }
 
+    private var probe: okhttp3.Call? = null
+    @Synchronized internal fun playbackStarted() {
+        ProviderTraffic.playing = true
+        probe?.cancel()
+    }
+
     suspend fun run(ctx: Context, channel: Channel?): Result = withContext(Dispatchers.IO) {
         val lines = mutableListOf<Line>()
         val advice = mutableListOf<String>()
@@ -51,7 +57,11 @@ object SpeedTest {
         for (a in accounts) {
             val c = repo.client(a.id) ?: continue
             _progress.value = "Measuring ${a.name} server response…"
-            val l = latency("${c.base}/player_api.php?username=${enc(a.username)}&password=${enc(a.password)}")
+            if (ProviderTraffic.until(c.base) > System.currentTimeMillis()) {
+                lines += Line(a.name, "Cooling down", Grade.INFO, "Provider checks paused")
+                continue
+            }
+            val l = latency("${c.base}/player_api.php?username=${enc(a.username)}&password=${enc(a.password)}", true)
             if (l == null) {
                 lines += Line("${a.name} server", "no answer", Grade.POOR, "The provider's server didn't respond")
                 advice += "${a.name}'s server didn't answer. It may be down or blocking your connection. Check with the provider, or try their backup server address if they gave you one."
@@ -119,15 +129,19 @@ object SpeedTest {
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 
     /** Median response time and spread over 5 tries, in ms; null if it never answered. */
-    private fun latency(url: String): Pair<Int, Int>? {
+    private suspend fun latency(url: String, provider: Boolean = false): Pair<Int, Int>? {
         val times = mutableListOf<Long>()
-        repeat(5) {
+        repeat(if (provider) 2 else 5) {
             val t0 = System.nanoTime()
             try {
+                val measure = {
                 http.newCall(Request.Builder().url(url).header("Cache-Control", "no-cache").build()).execute().use { r ->
+                    if (r.code == 429) throw Provider429(r.header("Retry-After"))
                     r.body?.source()?.request(1)
                     times += (System.nanoTime() - t0) / 1_000_000
                 }
+                }
+                if (provider) ProviderTraffic.run(url, "Speed test") { measure() } else measure()
             } catch (_: Exception) { }
         }
         if (times.isEmpty()) return null
@@ -140,8 +154,13 @@ object SpeedTest {
         val t0 = System.currentTimeMillis()
         var ttfb: Long? = null
         var stalls = 0
+        val call = synchronized(this) {
+            if (ProviderTraffic.playing || probe != null || ProviderTraffic.until(url) > System.currentTimeMillis())
+                return Triple(null, null, 0)
+            http.newCall(Request.Builder().url(url).build()).also { probe = it }
+        }
         try {
-            http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            call.execute().use { r ->
                 if (!r.isSuccessful) return Triple(null, null, 0)
                 val input = r.body?.byteStream() ?: return Triple(null, null, 0)
                 val buf = ByteArray(64 * 1024)
@@ -163,7 +182,7 @@ object SpeedTest {
             }
         } catch (e: Exception) {
             return Triple(null, ttfb, stalls)
-        }
+        } finally { synchronized(this) { if (probe === call) probe = null } }
     }
 
     @Suppress("DEPRECATION")

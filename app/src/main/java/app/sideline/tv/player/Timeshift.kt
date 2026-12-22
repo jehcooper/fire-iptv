@@ -59,6 +59,7 @@ class Timeshift(private val dir: File, private val url: String) {
             try {
                 val c = Net.http.newCall(Request.Builder().url(url).build())
                 call = c
+                if (stopped) { c.cancel(); return }
                 c.execute().use { r ->
                     if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
                     val input = r.body?.byteStream() ?: throw IOException("empty")
