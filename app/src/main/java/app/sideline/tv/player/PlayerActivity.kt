@@ -188,7 +188,7 @@ class PlayerActivity : ComponentActivity() {
         @Volatile var open: java.lang.ref.WeakReference<PlayerActivity>? = null
     }
 
-    private var metrics: Diagnostics.Monitor? = null
+    @Volatile private var metrics: Diagnostics.Monitor? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -219,12 +219,18 @@ class PlayerActivity : ComponentActivity() {
             .setTargetBufferBytes(bufferBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
+        val http = OkHttpDataSource.Factory(Net.http)
+        val streams = if (item is Play.Item.Vod) androidx.media3.datasource.DataSource.Factory {
+            http.createDataSource().apply {
+                metrics?.transferListener()?.let { addTransferListener(it) }
+            }
+        } else http
         player = ExoPlayer.Builder(this, renderers)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(
                 // DefaultDataSource: streams go through OkHttp, but local files (downloaded subtitles) can be read too.
                 // Using OkHttp alone made downloaded subtitles fail with ERROR_CODE_FAILED_RUNTIME_CHECK.
-                DefaultMediaSourceFactory(DefaultDataSource.Factory(this, OkHttpDataSource.Factory(Net.http)))
+                DefaultMediaSourceFactory(DefaultDataSource.Factory(this, streams))
                     .experimentalParseSubtitlesDuringExtraction(true),
             )
             .build()
@@ -288,9 +294,10 @@ class PlayerActivity : ComponentActivity() {
                 vodKey = item.key
                 title = item.title
                 subtitle = item.subtitle
-                start(item.url)
                 val resume = if (item.fromStart) 0L else getSharedPreferences(app.sideline.tv.data.Profiles.store("resume"), MODE_PRIVATE).getLong(item.key, 0L)
-                if (resume > 60_000) { player.seekTo(resume); flash("Resuming where you left off") }
+                val position = if (resume > 60_000) resume else 0L
+                start(item.url, positionMs = position)
+                if (position > 0) flash("Resuming where you left off")
                 loadSegments(item)
                 // Details for the pause screen.
                 val mv = item.movie
@@ -390,7 +397,7 @@ class PlayerActivity : ComponentActivity() {
             ))
         }
         if (!live) vodUrl = url
-        metrics?.begin(if (catchUp) "Catch-up" else if (live) "Live TV" else "On demand")
+        metrics?.begin(if (catchUp) "Catch-up" else if (live) "Live TV" else "On demand", resumed = positionMs > 0)
         if (positionMs > 0) player.setMediaItem(b.build(), positionMs) else player.setMediaItem(b.build())
         player.prepare()
         player.playWhenReady = true

@@ -2,6 +2,11 @@ package app.sideline.tv.data;
 class PlaybackTest {
     public static void main(String[] args) {
         PlaybackMeter m = new PlaybackMeter(100);
+        assert m.dataMs() == -1 && m.decoderMs() == -1;
+        m.request(110); m.opened(350); m.data(400); m.decoder(90); m.decoder(750);
+        m.request(1050); m.opened(1200); m.data(1400); m.decoder(1800);
+        assert m.requestMs() == 10 && m.openedMs() == 250;
+        assert m.dataMs() == 300 && m.decoderMs() == 650;
         m.state(false,true,120);
         m.frame(800);
         m.frame(990);

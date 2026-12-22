@@ -3,6 +3,9 @@ package app.sideline.tv.data
 import android.os.SystemClock
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 
@@ -10,6 +13,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 object Diagnostics {
     private class Sample(val kind: String) {
         val meter = PlaybackMeter(SystemClock.elapsedRealtime())
+        var resumed = false
         var video = "—"
         var audio = "—"
         var decoder = "—"
@@ -61,17 +65,45 @@ object Diagnostics {
             appendLine("Median frame ${median(frames)}  •  play ${median(play)}")
             appendLine("${rows.sumOf { it.meter.stalls() }} stalls (${wait} ms)  •  ${rows.count { it.error != 0 }} with errors")
         }
+        val starts = recent.filter { it.kind == "On demand" }.takeLast(4)
+        if (starts.isNotEmpty()) {
+            appendLine("On demand • newest first • ms from start request")
+            fun ms(value: Long) = if (value < 0) "—" else value.toString()
+            for (s in starts.asReversed()) {
+                val m = s.meter
+                appendLine("${if (s.resumed) "Resume" else "Start"} • ${s.video} • play ${ms(m.playMs())}")
+                appendLine("Request ${ms(m.requestMs())} • open ${ms(m.openedMs())} • data ${ms(m.dataMs())}")
+                appendLine("Decoder ${ms(m.decoderMs())} • frame ${ms(m.firstMs())}")
+            }
+        }
     }.trimEnd()
 
     class Monitor(private val player: ExoPlayer) : Player.Listener, AnalyticsListener {
-        private var sample: Sample? = null
+        @Volatile private var sample: Sample? = null
         init {
             player.addListener(this)
             player.addAnalyticsListener(this)
         }
-        fun begin(kind: String) {
+        // Bind to this attempt only. A previous loader may finish after a subtitle restart.
+        fun transferListener(): TransferListener? {
+            val meter = sample?.takeIf { it.kind == "On demand" }?.meter ?: return null
+            return object : TransferListener {
+                override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+                    if (isNetwork) meter.request(SystemClock.elapsedRealtime())
+                }
+                override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+                    if (isNetwork) meter.opened(SystemClock.elapsedRealtime())
+                }
+                override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+                    if (isNetwork && bytesTransferred > 0 && meter.dataMs() < 0) meter.data(SystemClock.elapsedRealtime())
+                }
+                override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+            }
+        }
+        fun begin(kind: String, resumed: Boolean = false) {
             finish()
             sample = Sample(kind).also {
+                it.resumed = resumed
                 last = it
                 if (recent.size == 20) recent.removeFirst()
                 recent.addLast(it)
@@ -96,6 +128,7 @@ object Diagnostics {
         }
         override fun onPlayerError(error: PlaybackException) { sample?.error = error.errorCode }
         override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+            sample?.meter?.decoder(initializedTimestampMs)
             sample?.decoder = decoderName.filter { it.isLetterOrDigit() || it in "._-" }.take(48)
         }
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {

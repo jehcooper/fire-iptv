@@ -3,6 +3,20 @@ package app.sideline.tv.data;
 /** Times are monotonic. A rendered frame can precede actual playback by seconds. */
 final class PlaybackMeter {
     private final long start;
+    // Network callbacks can arrive on concurrent loader threads (HLS).
+    private volatile long request = -1, opened = -1, data = -1;
+    private long decoder = -1;
+    synchronized void request(long now) { if (request < 0) request = now - start; }
+    synchronized void opened(long now) { if (opened < 0) opened = now - start; }
+    void data(long now) {
+        if (data >= 0) return;
+        synchronized (this) { if (data < 0) data = now - start; }
+    }
+    void decoder(long now) { if (decoder < 0 && now >= start) decoder = now - start; }
+    long requestMs() { return request; }
+    long openedMs() { return opened; }
+    long dataMs() { return data; }
+    long decoderMs() { return decoder; }
     private long first = -1, playingAt = -1, activeSince = -1, activeTotal;
     private long waiting = -1, total, seekStart = -1, seekTotal;
     private int count, seeks;
