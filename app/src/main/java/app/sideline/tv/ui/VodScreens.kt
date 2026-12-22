@@ -59,6 +59,7 @@ import app.sideline.tv.data.Series
 import app.sideline.tv.player.Play
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 
 private const val ALL = "__all"
 private const val FIND = "__search"
@@ -105,7 +106,7 @@ private fun <T> VodBrowser(
         return
     }
     val visibleCats = remember(cats, hidden) { cats.filter { "$kind:${it.accountId}:${it.id}" !in hidden } }
-    val counts = remember(all) { all.groupingBy { catOf(it) }.eachCount() }
+
     // Everything in a hidden category is left out of "All", "Recently added" and search.
     val visibleAll = remember(all, hidden) {
         if (hidden.none { it.startsWith("$kind:") }) all else all.filter { "$kind:${catOf(it)}" !in hidden }
@@ -117,21 +118,53 @@ private fun <T> VodBrowser(
     val watchCount = remember(watch) { watch.count { it.startsWith("$kind:") } }
     val sortId = prefs.sorts.collectAsState().value[kind] ?: "provider"
     var sorting by remember { mutableStateOf(false) }
-    val shown by produceSafe(initialValue = emptyList<T>(), selected, query, visibleAll, watch, sortId) {
-        if (selected == FIND) delay(250)
-        value = withContext(Dispatchers.Default) {
-            val list = when (selected) {
-                // Newest first: by the date your provider added it, when it gives one.
-                ALL -> if (visibleAll.any { addedOf(it) > 0 }) visibleAll.sortedByDescending { addedOf(it) }.take(300)
-                       else visibleAll.takeLast(300).reversed()
-                EVERYTHING -> if (sortId == "provider") visibleAll.sortedBy { sortName(nameOf(it)) } else visibleAll
-                FIND -> if (query.length < 2) emptyList() else visibleAll.asSequence().filter { nameOf(it).contains(query, ignoreCase = true) }.take(300).toList()
-                CONTINUE, FEATURED -> emptyList()
-                WATCHLIST -> watch.mapNotNull { k -> visibleAll.firstOrNull { "$kind:${keyOf(it)}" == k } }
-                else -> all.filter { catOf(it) == selected }
+    // Build once off the UI thread. Reset immediately if the library or hidden categories change.
+    var index by remember(visibleAll) { mutableStateOf<VodIndex<T>?>(null) }
+    SafeEffect(visibleAll) {
+        index = withContext(Dispatchers.Default) { VodIndex(visibleAll, catOf, keyOf) }
+    }
+    val section = selected
+    val term = query
+    val saved = watch
+    val catalog = index
+    val genre = section !in setOf(ALL, EVERYTHING, WATCHLIST, CONTINUE, FEATURED, FIND)
+    val provider = sortId == "provider"
+    // This cache belongs to one catalogue and sort order. Only the UI coroutine touches it.
+    val sorted = remember(catalog, sortId) { mutableMapOf<String, List<T>>() }
+    var result by remember(section, term, visibleAll, sortId, if (genre) catalog else null,
+        if (section == WATCHLIST) saved else null) { mutableStateOf<List<T>?>(null) }
+    val direct = if (genre && provider) catalog?.rows(section, true) else sorted[section]
+    val ready = direct ?: result
+    val shown = ready.orEmpty()
+    if (ready == null && section != FEATURED && section != CONTINUE && (!genre || catalog != null)) {
+        SafeEffect(section, term, visibleAll, sortId, if (genre) catalog else null,
+            if (section == WATCHLIST) saved else null) {
+            if (section == FIND) delay(250)
+            val rows = withContext(Dispatchers.Default) {
+                val list = when (section) {
+                    ALL -> if (visibleAll.any { addedOf(it) > 0 }) visibleAll.sortedByDescending(addedOf).take(300)
+                           else visibleAll.takeLast(300).reversed()
+                    EVERYTHING -> visibleAll
+                    FIND -> if (term.length < 2) emptyList() else visibleAll.asSequence()
+                        .filter { nameOf(it).contains(term, ignoreCase = true) }.take(300).toList()
+                    WATCHLIST -> {
+                        val matches = mutableMapOf<String, T>()
+                        if (saved.isNotEmpty()) for (title in visibleAll) {
+                            val k = "$kind:${keyOf(title)}"
+                            if (k in saved && k !in matches) matches[k] = title
+                        }
+                        saved.mapNotNull { matches[it] }
+                    }
+                    else -> catalog?.rows(section, false).orEmpty()
+                }
+                val mode = if (section == EVERYTHING && provider) "az" else sortId
+                val ordered = if (section == ALL) list else sortList(list, mode, nameOf, yearOf, addedOf, ratingOf) {
+                    ensureActive()
+                }
+                ordered.distinctBy(keyOf)
             }
-            // "Recently added" keeps its own order; everything else follows your Sort choice.
-            if (selected == ALL) list else sortList(list, sortId, nameOf, yearOf, addedOf, ratingOf)
+            if (genre) sorted[section] = rows
+            result = rows
         }
     }
     if (sorting) PickDialog("Sort ${if (kind == "vod") "movies" else "series"} by", SORTS, sortId,
@@ -165,7 +198,7 @@ private fun <T> VodBrowser(
             item { CategoryItem("Recently added", selected == ALL) { selected = ALL } }
             items((visibleCats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
                 val k = "${c.accountId}:${c.id}"
-                CategoryItem("${c.name}  (${counts[k] ?: 0})", selected == k, onMenu = {
+                CategoryItem("${c.name}  (${catalog?.count(k) ?: "…"})", selected == k, onMenu = {
                     Confirm.ask("Hide \"${c.name}\"?", "You can show it again in Settings → Show or hide categories.", "Hide", destructive = true) {
                         prefs.toggleHidden("$kind:$k")
                     }
@@ -193,7 +226,9 @@ private fun <T> VodBrowser(
                 ) {
                     items((continueItems).distinctBy { it.key }, key = { it.key }) { p -> ProgressCard(p, onClick = { Play.resume(ctx, p) }) }
                 }
-            } else {
+            } else if (ready == null) {
+                Text("Loading…", color = C.Muted, fontSize = 15.sp, modifier = Modifier.padding(12.dp))
+            } else androidx.compose.runtime.key(section) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalPosterFill provides true) {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(4),
@@ -204,7 +239,7 @@ private fun <T> VodBrowser(
                         if (selected == WATCHLIST && shown.isEmpty()) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                         Text("Your watchlist is empty. Press ≡ on any title, or \"+ Watchlist\" on its page, to save it for later.", color = C.Muted, fontSize = 15.sp)
                     }
-                    items((shown).distinctBy(keyOf), key = keyOf) { tile(it) }
+                    items(shown, key = keyOf) { tile(it) }
                     }
                 }
             }
@@ -584,14 +619,29 @@ private val RX_SORT_PREFIX = Regex("^(?:[a-z0-9]{2,4}\\s*[:|\\-]\\s*)?(?:the|a|a
 /** Name used for A–Z: lower case, without "The"/"A"/"An" or a "4K:" style prefix. */
 internal fun sortName(n: String): String = MovieInfoService.cleanTitle(n).first.lowercase().replace(RX_SORT_PREFIX, "").trim()
 
+// Parse metadata once per title. Cleaning titles inside the comparator multiplied regex work
+// and kept obsolete sorts running even after focus moved away from All titles.
+private data class SortRow<T>(val item: T, val name: String, val year: Int?, val rating: Double?)
+
 internal fun <T> sortList(
     list: List<T>, mode: String, nameOf: (T) -> String, yearOf: (T) -> Int?, addedOf: (T) -> Long, ratingOf: (T) -> Double?,
-): List<T> = when (mode) {
-    "az" -> list.sortedBy { sortName(nameOf(it)) }
-    "za" -> list.sortedByDescending { sortName(nameOf(it)) }
-    "new" -> list.sortedWith(compareBy<T> { yearOf(it) == null }.thenByDescending { yearOf(it) ?: 0 }.thenBy { sortName(nameOf(it)) })
-    "old" -> list.sortedWith(compareBy<T> { yearOf(it) == null }.thenBy { yearOf(it) ?: 0 }.thenBy { sortName(nameOf(it)) })
-    "added" -> list.sortedByDescending { addedOf(it) }
-    "rating" -> list.sortedWith(compareBy<T> { ratingOf(it) == null }.thenByDescending { ratingOf(it) ?: 0.0 })
-    else -> list
+    checkpoint: () -> Unit = {},
+): List<T> {
+    if (mode == "added") return list.sortedByDescending(addedOf)
+    if (mode == "provider" || list.size < 2) return list
+    val years = mode == "new" || mode == "old"
+    val order: Comparator<SortRow<T>> = when (mode) {
+        "az" -> compareBy { it.name }
+        "za" -> compareByDescending { it.name }
+        "new" -> compareBy<SortRow<T>> { it.year == null }.thenByDescending { it.year }.thenBy { it.name }
+        "old" -> compareBy<SortRow<T>> { it.year == null }.thenBy { it.year }.thenBy { it.name }
+        "rating" -> compareByDescending { it.rating }
+        else -> return list
+    }
+    val rows = list.mapIndexed { i, item ->
+        if (i % 64 == 0) checkpoint()
+        SortRow(item, if (mode == "rating") "" else sortName(nameOf(item)),
+            if (years) yearOf(item) else null, if (mode == "rating") ratingOf(item) else null)
+    }
+    return rows.sortedWith(order).map { it.item }
 }
