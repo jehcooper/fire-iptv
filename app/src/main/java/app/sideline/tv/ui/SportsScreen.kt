@@ -55,6 +55,9 @@ import app.sideline.tv.player.Play
 import app.sideline.tv.sports.ChannelMatch
 import app.sideline.tv.sports.MatchTier
 import app.sideline.tv.sports.Game
+import app.sideline.tv.sports.brief
+import app.sideline.tv.sports.scheduleException
+import androidx.compose.foundation.layout.FlowRow
 import app.sideline.tv.sports.GameMatcher
 import app.sideline.tv.sports.Leagues
 import coil.compose.AsyncImage
@@ -101,6 +104,7 @@ private fun dayLabel(ms: Long): String {
  * scores) and the highlighted game's details on the right (channels showing it, pop-ups/pin, live stats).
  * Filters along the top; "Tables" switches to full league tables.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SportsScreen(goTo: (Tab) -> Unit) {
     val prefs = SidelineApp.prefs
@@ -121,13 +125,10 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     var favF by rememberSaveable { mutableStateOf(FavFilter.ALL) }
     var tables by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by remember { mutableStateOf<String?>(null) }
-    var focusedId by remember { mutableStateOf<String?>(null) }
     var shownId by remember { mutableStateOf<String?>(null) }
     var openGame by remember { mutableStateOf<Game?>(null) }
     val detailsFirst = remember { FocusRequester() }
-    val scope = rememberSafeScope()
-    // Wait until the highlight settles before loading details, so scrolling stays smooth.
-    SafeEffect(focusedId) { delay(350); if (focusedId != null) shownId = focusedId }
+
 
     BackHandler(enabled = tables != null) { tables = null }
     // Event channels ("NHL 03: Flames at Senators") are renamed daily, so use a fresh channel list.
@@ -161,22 +162,24 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
             .thenBy { order.indexOf(it.leagueId).let { i -> if (i < 0) 999 else i } }
             .thenBy { if (newestFirst) -it.startMillis else it.startMillis },
     )
-    val sections = listOf(
-        "Live" to sortKey(byFav.filter { it.isLive }, false),
-        "Upcoming" to sortKey(byFav.filter { it.state == "pre" }, false),
-        "Final" to sortKey(byFav.filter { it.isFinal }, true),
-    ).filter { (t, l) ->
-        l.isNotEmpty() && when (stateF) {
-            StateFilter.ALL -> true; StateFilter.LIVE -> t == "Live"; StateFilter.UPCOMING -> t == "Upcoming"; StateFilter.FINAL -> t == "Final"
+    val sections = remember(board, sport, favF, favTeams, followed, pinned, order, stateF) {
+        listOf(
+            "Live" to sortKey(byFav.filter { it.isLive }, false),
+            "Upcoming" to sortKey(byFav.filter { it.state == "pre" }, false),
+            "Final" to sortKey(byFav.filter { it.isFinal }, true),
+        ).filter { (t, l) ->
+            l.isNotEmpty() && when (stateF) {
+                StateFilter.ALL -> true; StateFilter.LIVE -> t == "Live"; StateFilter.UPCOMING -> t == "Upcoming"; StateFilter.FINAL -> t == "Final"
+            }
         }
     }
-    val shownGames = sections.flatMap { it.second }
+    val shownGames = remember(sections) { sections.flatMap { it.second } }
     val shown = shownGames.firstOrNull { it.id == shownId } ?: shownGames.firstOrNull()
     val sportName = if (sport == "all") "All sports" else Leagues.byId(sport)?.name ?: sport
 
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(vertical = 10.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             if (tables == null) {
                 Chip("${stateF.label} (${counts[stateF] ?: 0}) ▾", stateF != StateFilter.ALL, onClick = { picker = "state" }, compact = true)
                 Chip("$sportName ▾", sport != "all", onClick = { picker = "sport" }, compact = true)
@@ -185,9 +188,8 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                 onClick = { picker = "tables" }, compact = true)
             if (tables == null) Chip("${favF.label} ▾", favF != FavFilter.ALL, onClick = { picker = "fav" }, compact = true)
             Chip("⚙", false, onClick = { goTo(Tab.Settings) }, compact = true)
-            Spacer(Modifier.weight(1f))
-            Text(if (tables != null) "Back: return to games" else "OK: actions  ·  ≡: pop-ups  ·  ~ end time is an estimate",
-                color = C.Faint, fontSize = 12.sp)
+            Text(if (tables != null) "Back to return" else "OK  Details    ≡  Alerts",
+                modifier = Modifier.padding(top = 7.dp), color = C.Muted, fontSize = 12.sp)
         }
 
         val t = tables
@@ -206,10 +208,10 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                     items((list).distinctBy { it.id }, key = { it.id }) { g ->
                         GameListRow(
                             g, standTick, g.id in followed, g.id in pinned, spoilerFree, selected = g.id == shown?.id,
-                            onFocus = { focusedId = g.id },
+                            onFocus = { shownId = g.id },
                             onClick = {
                                 shownId = g.id
-                                scope.launch { delay(250); try { detailsFirst.requestFocus() } catch (_: Exception) {} }
+                                try { detailsFirst.requestFocus() } catch (_: IllegalStateException) {}
                             },
                             onMenu = { prefs.toggleFollow(g.id) },
                         )
@@ -218,7 +220,11 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
             }
             Spacer(Modifier.width(16.dp))
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                shown?.let { SportsDetails(liveGame(it), detailsFirst, onMore = { openGame = it }) }
+                shown?.let { current ->
+                    androidx.compose.runtime.key(current.id) {
+                        SportsDetails(current, detailsFirst, onMore = { openGame = current })
+                    }
+                }
             }
         }
     }
@@ -260,9 +266,11 @@ private fun GameListRow(
         if (selected && !focused) Box(Modifier.matchParentSize().background(C.Accent.copy(alpha = 0.08f)))
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(76.dp)) {
-                if (g.startMillis > 0) {
+                if (g.state == "pre" && g.scheduleException()) {
+                    Text(g.detail, color = C.Gold, fontSize = 12.sp)
+                } else if (g.startMillis > 0) {
                     Text(timeOf(g.startMillis), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(if (g.isFinal) "Final" else "~" + timeOf(end), color = C.Faint, fontSize = 12.sp, maxLines = 1)
+                    Text(if (g.isFinal) dayLabel(g.startMillis) else if (g.isLive) "LIVE" else dayLabel(g.startMillis), color = if (g.isLive) C.Live else C.Muted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(4.dp))
                 Box(Modifier.fillMaxWidth(0.9f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(C.Surface2)) {
@@ -276,12 +284,11 @@ private fun GameListRow(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         when {
-                            g.isLive -> "● " + g.detail
-                            g.state == "pre" -> listOf(if (g.startMillis > 0) dayLabel(g.startMillis) else "", g.broadcasts.firstOrNull() ?: "")
-                                .filter { it.isNotBlank() }.joinToString(" · ")
-                            else -> g.detail
+                            g.isLive -> if (spoilerFree) "In progress" else "● " + g.detail
+                            g.state == "pre" -> g.broadcasts.firstOrNull() ?: "Upcoming"
+                            else -> if (spoilerFree) "Final" else g.detail
                         },
-                        color = if (g.isLive) C.Live else C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (g.isLive) C.Live else C.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     if (followed) Text("🔔", fontSize = 12.sp)
@@ -293,24 +300,24 @@ private fun GameListRow(
                     listOfNotNull(a, h).forEach { c ->
                         val won = !spoilerFree && g.isFinal && sa != null && sh != null && sa != sh && ((c == a && sa > sh) || (c == h && sh > sa))
                         val lost = !spoilerFree && g.isFinal && sa != null && sh != null && sa != sh && !won
-                        val rank = remember(standTick, c.id, g.leagueId) { c.pollRank ?: Standings.rankOf(g.leagueId, c.id) }
+                        val rank = remember(standTick, c.id, c.pollRank, g.leagueId) { c.pollRank ?: Standings.rankOf(g.leagueId, c.id) }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                            AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(20.dp))
+                            AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(23.dp))
                             Spacer(Modifier.width(7.dp))
                             // Name + (position) take all the room up to the score; the name only shortens if it truly can't fit.
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                Text(c.name.ifBlank { c.shortName }, color = if (lost) C.Muted else C.Text, fontSize = 15.sp, maxLines = 1,
+                                Text(c.name.ifBlank { c.shortName }, color = if (lost) C.Muted else C.Text, fontSize = 15.sp, maxLines = 2,
                                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                 rank?.let { Text("  ($it)", color = C.Faint, fontSize = 13.sp, maxLines = 1, softWrap = false) }
                             }
-                            if (g.state != "pre") Text(if (spoilerFree) "•" else c.score, color = if (lost) C.Muted else C.Text,
+                            if (g.state != "pre") Text(if (spoilerFree) "•" else c.score.ifBlank { "–" }, color = if (lost) C.Muted else C.Text,
                                 fontSize = 17.sp, fontWeight = if (won || g.isLive) FontWeight.Bold else FontWeight.SemiBold,
                                 modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                 } else {
-                    Text(g.title, color = C.Text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                    g.competitors.firstOrNull()?.let { c ->
+                    Text(g.title, color = C.Text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    if (!spoilerFree && g.state != "pre") g.competitors.firstOrNull()?.let { c ->
                         Text("1. ${c.name}  ${if (spoilerFree) "" else c.score}", color = C.Muted, fontSize = 13.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     }
@@ -329,12 +336,15 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
     val followed by prefs.followedGames.collectAsState()
     val pinned by prefs.pinnedGames.collectAsState()
     val spoilerFree by prefs.spoilerFree.collectAsState()
-    val matches = rememberMatches(game)
+    // Keep the local scoreboard instant. Skip network work for rows passed during a scroll.
+    var settled by remember(game.id) { mutableStateOf(false) }
+    SafeEffect(game.id) { delay(180); settled = true }
+    val matches = if (settled && !game.isFinal) rememberMatches(game) else null
     var detail by remember(game.id) { mutableStateOf<app.sideline.tv.sports.GameDetail?>(null) }
-    val cast = rememberGamecast(SidelineApp.scores.game(game.id) ?: game)
-    val ranks = rememberTeamRanks(game)
-    SafeEffect(game.id, game.state) {
-        if (game.state == "pre") return@SafeEffect
+    val cast = if (settled && !spoilerFree) rememberGamecast(game) else null
+    val ranks = if (settled && !spoilerFree) rememberTeamRanks(game) else null
+    SafeEffect(game.id, game.state, settled, spoilerFree) {
+        if (!settled || spoilerFree || game.state == "pre") return@SafeEffect
         while (true) {
             app.sideline.tv.sports.GameDetails.load(SidelineApp.scores.game(game.id) ?: game)?.let { detail = it }
             delay(if ((SidelineApp.scores.game(game.id) ?: game).isLive) 30_000 else 5 * 60_000)
@@ -346,7 +356,17 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 40.dp),
     ) {
-        item(key = "head") { Column { ScoreHeader(game, spoilerFree, compact = true) } }
+        item(key = "head") { Column(Modifier.fillMaxWidth()) { ScoreHeader(game, spoilerFree, compact = true) } }
+        item(key = "actions") {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (game.isFinal) RecapChip(game, compact = true, modifier = Modifier.focusRequester(first))
+                Chip(if (game.isFinal) "Game report" else "Full details", false, onClick = onMore,
+                    modifier = if (game.isFinal) Modifier else Modifier.focusRequester(first), compact = true)
+                if (!game.isFinal || game.id in followed) Chip(if (game.id in followed) "Alerts on" else "Alerts off", game.id in followed,
+                    onClick = { prefs.toggleFollow(game.id) }, compact = true)
+                Chip(if (game.id in pinned) "Pinned" else "Pin", game.id in pinned, onClick = { prefs.togglePin(game.id) }, compact = true)
+            }
+        }
         item(key = "info") {
             Column {
                 val info = listOfNotNull(
@@ -354,7 +374,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
                         game.startMillis <= 0 -> null
                         game.isLive && end > System.currentTimeMillis() -> "Estimated finish  ${timeOf(end)}"
                         game.isFinal -> "Played ${dayTimeOf(game.startMillis)}"
-                        game.state == "pre" -> "Estimated duration  ${estDurationMin(game.leagueId)} min"
+                        game.state == "pre" && !game.scheduleException() -> "Estimated duration  ${estDurationMin(game.leagueId)} min"
                         else -> null
                     },
                     game.venue.takeIf { it.isNotBlank() },
@@ -367,29 +387,22 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
                 }
             }
         }
-        item(key = "actions") {
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (game.isFinal) RecapChip(game, compact = true)
-                Chip(if (game.id in followed) "🔔 Pop-ups on" else "🔕 Pop-ups off", game.id in followed,
-                    onClick = { prefs.toggleFollow(game.id) }, modifier = Modifier.focusRequester(first), compact = true)
-                Chip(if (game.id in pinned) "📌 Pinned" else "📌 Pin", game.id in pinned, onClick = { prefs.togglePin(game.id) }, compact = true)
-                Chip("Full screen", false, onClick = onMore, compact = true)
-            }
-        }
-        item(key = "ch-title") { Text("Channels showing it — OK to watch", color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-        when {
-            matches == null -> item(key = "ch-wait") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Searching your channels…", color = C.Muted, fontSize = 13.sp)
+        if (!game.isFinal) {
+            item(key = "ch-title") { Text(if (game.isLive) "Watch live  ·  OK to tune in" else "Possible channels  ·  OK opens live TV", color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            when {
+                matches == null -> item(key = "ch-wait") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Searching your channels…", color = C.Muted, fontSize = 13.sp)
+                    }
                 }
-            }
-            matches.isEmpty() -> item(key = "ch-none") {
-                Text("No channel found yet. Still checking the TV guide; or try Live TV's sports categories.", color = C.Muted, fontSize = 13.sp)
-            }
-            else -> items((matches.take(8)).distinctBy { "ch-" + it.channel.key }, key = { "ch-" + it.channel.key }) { m ->
-                MatchRow(m, onClick = { Play.channel(ctx, m.channel, matches.map { it.channel }) })
+                matches.isEmpty() -> item(key = "ch-none") {
+                    Text("No channel match yet. Try the sports categories in Live TV.", color = C.Muted, fontSize = 13.sp)
+                }
+                else -> items((matches.take(8)).distinctBy { "ch-" + it.channel.key }, key = { "ch-" + it.channel.key }) { m ->
+                    MatchRow(m, onClick = { Play.channel(ctx, m.channel, matches.map { it.channel }) })
+                }
             }
         }
         if (!spoilerFree) {
@@ -502,14 +515,14 @@ fun rememberMatches(game: Game): List<ChannelMatch>? {
 fun MatchRow(m: ChannelMatch, onClick: () -> Unit, modifier: Modifier = Modifier) {
     FocusCard(onClick = onClick, modifier = modifier.fillMaxWidth(), scaleOnFocus = 1.02f) { _ ->
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AsyncImage(model = m.channel.logo, contentDescription = null, modifier = Modifier.size(width = 64.dp, height = 36.dp))
+            AsyncImage(model = m.channel.logo, contentDescription = null, modifier = Modifier.size(width = 44.dp, height = 32.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(m.channel.name, color = C.Text, fontSize = 16.sp, maxLines = 1)
-                Text(m.reason, color = C.Faint, fontSize = 12.sp, maxLines = 1)
+                Text(m.channel.name, color = C.Text, fontSize = 15.sp)
+                Text(m.reason, color = C.Muted, fontSize = 12.sp)
             }
             Box(Modifier.clip(RoundedCornerShape(6.dp)).background(if (m.strong) C.Accent else C.Surface2).padding(6.dp)) {
-                Text(if (m.strong) "likely" else "maybe", color = if (m.strong) C.Bg else C.Muted, fontSize = 12.sp)
+                Text(if (m.strong) "Likely" else "Possible", color = if (m.strong) C.Bg else C.Muted, fontSize = 12.sp)
             }
         }
     }
@@ -517,7 +530,13 @@ fun MatchRow(m: ChannelMatch, onClick: () -> Unit, modifier: Modifier = Modifier
 
 @Composable
 fun ScoreHeader(live: Game, spoilerFree: Boolean, compact: Boolean = false) {
-    Text(Leagues.byId(live.leagueId)?.name ?: "", color = C.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(Leagues.byId(live.leagueId)?.name ?: live.leagueId, color = C.Gold, fontSize = 14.sp,
+            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Pill(when { live.isLive -> "LIVE"; live.isFinal -> "FINAL"; else -> "UPCOMING" },
+            if (live.isLive) C.Live else C.Surface2, Color.White)
+    }
+    Spacer(Modifier.fillMaxWidth().padding(top = 6.dp).height(1.dp).background(C.Gold.copy(alpha = 0.42f)))
     Spacer(Modifier.height(8.dp))
     if (live.competitors.size == 2) {
         live.competitors.sortedBy { it.home }.forEach { c ->
@@ -525,21 +544,31 @@ fun ScoreHeader(live: Game, spoilerFree: Boolean, compact: Boolean = false) {
                 AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(if (compact) 30.dp else 44.dp))
                 Spacer(Modifier.width(if (compact) 10.dp else 14.dp))
                 Text(c.name.ifBlank { c.shortName }, color = C.Text, fontSize = if (compact) 17.sp else 21.sp,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (live.state != "pre") Text(if (spoilerFree) "•" else c.score, color = C.Text, fontSize = if (compact) 22.sp else 28.sp, fontWeight = FontWeight.Bold)
+                    modifier = Modifier.weight(1f).padding(end = 8.dp))
+                if (live.state != "pre") Text(if (spoilerFree) "•" else c.score.ifBlank { "–" }, color = C.Text, fontSize = if (compact) 22.sp else 28.sp, fontWeight = FontWeight.Bold)
             }
         }
     } else {
         Text(live.title, color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-        if (live.isLive) { Pill("LIVE", C.Live, Color.White); Spacer(Modifier.width(8.dp)) }
         Text(
-            if (live.state == "pre" && live.startMillis > 0) "Starts ${dayTimeOf(live.startMillis)}" else live.detail,
+            when {
+                live.state == "pre" && live.scheduleException() -> live.detail
+                live.state == "pre" && live.startMillis > 0 -> "${dayLabel(live.startMillis)}  ·  ${timeOf(live.startMillis)}"
+                live.state == "pre" -> live.detail.ifBlank { "Time to be confirmed" }
+                spoilerFree -> "Scores hidden"
+                else -> live.detail
+            },
             color = C.Muted, fontSize = 15.sp,
         )
     }
-    if (live.broadcasts.isNotEmpty()) Text("On: ${live.broadcasts.joinToString(", ")}", color = C.Muted, fontSize = 14.sp)
+    var now by remember(live.id) { mutableStateOf(System.currentTimeMillis()) }
+    SafeEffect(live.id, live.state) {
+        if (live.state == "pre") while (true) { now = System.currentTimeMillis(); delay(30_000) }
+    }
+    live.brief(now, spoilerFree).forEach { Text(it, color = C.Gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+    if (!live.isFinal && live.broadcasts.isNotEmpty()) Text(live.broadcasts.distinct().joinToString("  ·  "), color = C.Muted, fontSize = 14.sp)
 }
 
 /** Game details: channels showing it (pre-loaded), pop-ups and pin. */
@@ -551,17 +580,18 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
     val pinned by prefs.pinnedGames.collectAsState()
     val spoilerFree by prefs.spoilerFree.collectAsState()
     val live = liveGame(game)
-    val matches = rememberMatches(game)
+    val matches = rememberMatches(live)
     val first = remember { FocusRequester() }
     var detail by remember(game.id) { mutableStateOf<app.sideline.tv.sports.GameDetail?>(null) }
-    val cast = rememberGamecast(SidelineApp.scores.game(game.id) ?: game)
-    val ranks = rememberTeamRanks(game)
+    val cast = if (spoilerFree) null else rememberGamecast(live)
+    val ranks = if (spoilerFree) null else rememberTeamRanks(live)
 
     // Keep the clock, score and game detail fresh while this panel is open.
     SafeEffect(game.id) {
-        while (true) { SidelineApp.scores.refreshNow(); delay(15_000) }
+        while (!(SidelineApp.scores.game(game.id) ?: game).isFinal) { SidelineApp.scores.refreshNow(); delay(15_000) }
     }
-    SafeEffect(game.id) {
+    SafeEffect(game.id, live.state, spoilerFree) {
+        if (spoilerFree || live.state == "pre") return@SafeEffect
         while (true) {
             app.sideline.tv.sports.GameDetails.load(SidelineApp.scores.game(game.id) ?: game)?.let { detail = it }
             delay(if ((SidelineApp.scores.game(game.id) ?: game).isLive) 30_000 else 5 * 60_000)
@@ -571,11 +601,11 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
 
     TvDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.CenterEnd) {
-            Row(Modifier.fillMaxHeight().width(860.dp).background(C.Surface).padding(start = 28.dp, top = 24.dp, end = 20.dp)) {
+            Row(Modifier.fillMaxSize().background(C.Surface).padding(start = 28.dp, top = 24.dp, end = 20.dp)) {
                 // Left: score and everything about the game.
                 // ◀ moves in here from the buttons; ▲▼ then steps through every block and scrolls.
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
-                    item { ScoreHeader(live, spoilerFree, compact = true) }
+                    item { Column { ScoreHeader(live, spoilerFree, compact = true) } }
                     if (!spoilerFree) {
                         gamecastItems(live, cast, ranks)
                         detail?.let { d -> item { GameDetailView(d) } }
@@ -583,7 +613,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.width(20.dp))
                 // Right: actions and channels showing it.
-                Column(Modifier.width(300.dp)) {
+                Column(Modifier.fillMaxWidth(0.38f)) {
                     Chip(if (live.id in followed) "🔔 Pop-ups on" else "🔕 Pop-ups off", live.id in followed,
                         onClick = { prefs.toggleFollow(live.id) }, modifier = Modifier.focusRequester(first))
                     Spacer(Modifier.height(8.dp))
@@ -592,7 +622,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
                     if (live.isFinal) RecapChip(live)
                     Text("Pinned scores show along the bottom while you watch.", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     Spacer(Modifier.height(12.dp))
-                    Text("Channels showing this game", color = C.Muted, fontSize = 12.sp)
+                    Text(if (live.isFinal) "Related live channels  ·  no replay" else "Possible channels", color = C.Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(6.dp))
                     when {
                         matches == null -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -601,7 +631,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
                             Text("Searching your channels…", color = C.Muted, fontSize = 13.sp)
                         }
                         matches.isEmpty() -> Text(
-                            "No channel found yet. Still checking the TV guide; or try Live TV's sports categories.",
+                            "No channel match yet. Try the sports categories in Live TV.",
                             color = C.Muted, fontSize = 13.sp,
                         )
                         else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
@@ -660,7 +690,7 @@ private fun PeriodTable(title: String, headers: List<String>, lines: List<Triple
 
 /** "▶ Recap" for finished games: finds the highlight video on YouTube and plays it in the app. */
 @Composable
-fun RecapChip(game: Game, compact: Boolean = false) {
+fun RecapChip(game: Game, compact: Boolean = false, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val scope = rememberSafeScope()
     var msg by remember(game.id) { mutableStateOf<String?>(null) }
@@ -671,7 +701,7 @@ fun RecapChip(game: Game, compact: Boolean = false) {
         VideoListDialog(if (names.size == 2) "Recap: ${names[0]} @ ${names[1]}" else "Recap", vids) { list = null }
     }
     Column {
-        Chip(if (busy) "Finding recap…" else "▶  Recap", true, compact = compact, onClick = {
+        Chip(if (busy) "Finding recap…" else "▶  Recap", true, modifier = modifier, compact = compact, onClick = {
             if (busy) return@Chip
             busy = true; msg = null
             scope.launch {

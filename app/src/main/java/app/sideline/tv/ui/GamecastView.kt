@@ -107,9 +107,11 @@ fun androidx.compose.foundation.lazy.LazyListScope.gamecastItems(
     cast.stats.chunked(4).forEachIndexed { i, part ->
         item(key = "gc-stats-$i") { GcBlock { GcStats(g, cast.copy(stats = part), 4, header = i == 0, ranks = ranks) } }
     }
-    if (cast.leaders.isNotEmpty()) item(key = "gc-leaders") { GcBlock { GcLeaders(cast) } }
-    if (cast.timeline.isNotEmpty()) cast.timeline.chunked(8).forEachIndexed { i, part ->
-        item(key = "gc-tl-$i") { GcBlock { GcTimeline(g, cast.copy(timeline = part), 8, label = i == 0) } }
+    cast.leaders.chunked(3).forEachIndexed { i, part ->
+        item(key = "gc-leaders-$i") { GcBlock { GcLeaders(cast.copy(leaders = part)) } }
+    }
+    if (cast.timeline.isNotEmpty()) cast.timeline.chunked(3).forEachIndexed { i, part ->
+        item(key = "gc-tl-$i") { GcBlock { GcTimeline(g, cast.copy(timeline = part), 3, label = i == 0) } }
     }
     item(key = "gc-foot") { GcFooter(cast) }
 }
@@ -149,7 +151,7 @@ private fun GcTop(g: Game, cast: Gamecast?, compact: Boolean, scoreboard: Boolea
             Column {
                 BoxWithConstraints(Modifier.fillMaxWidth()) { FieldBar(g, sit, maxWidth) }
                 Text(sit.downDistance, color = if (sit.redZone) C.Live else C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-                cast.drive?.let { Text("Drive: $it", color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                cast.drive?.let { Text("Drive  ·  $it", color = C.Muted, fontSize = 12.sp, maxLines = if (compact) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis) }
             }
         }
         cast.baseball?.let { d -> if (g.isLive) DiamondView(d) }
@@ -162,7 +164,7 @@ private fun GcTop(g: Game, cast: Gamecast?, compact: Boolean, scoreboard: Boolea
             }
         }
         if (g.isLive && !cast.lastPlay.isNullOrBlank() && sport != "football")
-            Text("Last play: ${cast.lastPlay}", color = C.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("Last play  ·  ${cast.lastPlay}", color = C.Muted, fontSize = 12.sp, maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
         cast.homeWinPct?.let { p -> if (!g.isFinal) WinProbability(away?.abbr ?: "", home?.abbr ?: "", 100 - p, p, aCol, hCol) }
         if (cast.headers.isEmpty() && cast.stats.isEmpty() && cast.timeline.isEmpty())
             Text("ESPN has no detailed stats for this game.", color = C.Faint, fontSize = 12.sp)
@@ -197,9 +199,9 @@ private fun GcLeaders(cast: Gamecast) {
         SectionLabel("Leaders")
         cast.leaders.forEach { l ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(l.away, color = C.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(l.away, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Text(l.category, color = C.Faint, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.width(110.dp))
-                Text(l.home, color = C.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                Text(l.home, color = C.Text, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -217,7 +219,7 @@ private fun GcTimeline(g: Game, cast: Gamecast, max: Int, label: Boolean = true)
 
 @Composable
 private fun GcFooter(cast: Gamecast) {
-    Text("Live from ESPN · updated ${java.text.SimpleDateFormat("h:mm:ss a", java.util.Locale.getDefault()).format(java.util.Date(cast.updatedAt))}",
+    Text("ESPN · updated ${java.text.SimpleDateFormat("h:mm:ss a", java.util.Locale.getDefault()).format(java.util.Date(cast.updatedAt))}",
         color = C.Faint, fontSize = 11.sp)
 }
 
@@ -302,9 +304,9 @@ private fun WinProbability(a: String, h: String, ap: Double, hp: Double, aCol: C
 private fun StatBar(s: Gamecast.StatRow, aCol: Color, hCol: Color, rankA: Int? = null, rankB: Int? = null, pre: Boolean = true) {
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(s.away, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.8f))
-            Text(s.label, color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(s.home, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.8f))
+            Text(s.away, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.8f))
+            Text(s.label, color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            Text(s.home, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
         }
         // League rank under each team's number (season rank; "1st" = best in the league).
         if (rankA != null || rankB != null) Row(Modifier.fillMaxWidth()) {
@@ -338,7 +340,7 @@ private fun EventRow(e: Gamecast.Event, teamCol: Color) {
         Text(mark, color = markCol, fontSize = 12.sp, modifier = Modifier.width(16.dp).padding(top = 1.dp))
         Text(listOf(e.period, e.clock).filter { it.isNotBlank() }.joinToString(" "), color = C.Faint, fontSize = 12.sp, modifier = Modifier.width(74.dp))
         Text(e.team, color = teamCol, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
-        Text(e.text, color = C.Text, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(e.text, color = C.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
     }
 }
 
