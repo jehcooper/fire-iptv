@@ -249,13 +249,13 @@ private fun <T> VodBrowser(
 
 /** A started movie or episode: image, how far in, and time left. Menu removes it from the list. */
 @Composable
-fun ProgressCard(p: ProgressEntry, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ProgressCard(p: ProgressEntry, onClick: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     // Wide picture (TMDB backdrop when found) with progress and ★ rating; title and time left underneath.
     val art = rememberTmdbArt(p.title, p.kind == "episode")
     var focused by remember { mutableStateOf(false) }
-    Column(modifier.width(250.dp)) {
+    Column(modifier.width(if (compact) 215.dp else 250.dp)) {
         FocusCard(onClick = onClick, onMenu = { TitleOptions.show(OptTarget(progress = p)) }, scaleOnFocus = 1.04f, shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().height(141.dp).onFocusChanged { focused = it.hasFocus }) { _ ->
+            modifier = Modifier.fillMaxWidth().height(if (compact) 115.dp else 141.dp).onFocusChanged { focused = it.hasFocus }) { _ ->
             AsyncImage(model = art?.backdrop ?: p.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             art?.score?.let {
                 Text("★ %.1f".format(it), color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
@@ -267,8 +267,8 @@ fun ProgressCard(p: ProgressEntry, onClick: () -> Unit, modifier: Modifier = Mod
             }
         }
         Text(MovieInfoService.cleanTitle(p.title).first, color = if (focused) C.Accent else C.Text, fontSize = 15.sp,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp, start = 2.dp))
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = if (compact) 3.dp else 8.dp, start = 2.dp))
         val left = "${fmtLeft((p.duration - p.position).coerceAtLeast(0))} left"
         Text(listOf(p.subtitle.takeIf { it.isNotBlank() }, left).filterNotNull().joinToString(" · ") + if (focused) "  ·  ≡ options" else "",
             color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))

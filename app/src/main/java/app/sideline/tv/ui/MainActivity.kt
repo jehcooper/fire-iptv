@@ -1,6 +1,11 @@
 package app.sideline.tv.ui
 
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.geometry.Offset
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -110,24 +115,13 @@ private fun Root() {
             if (url != null) Box(Modifier.fillMaxSize()) {
                 coil.compose.AsyncImage(model = url, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     modifier = Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.4f to C.Bg.copy(alpha = 0.3f), 0.66f to C.Bg.copy(alpha = 0.95f), 1f to C.Bg)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.4f to C.Bg.copy(alpha = 0.08f), 0.69f to C.Bg.copy(alpha = 0.98f), 1f to C.Bg)))
                 Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.Bg.copy(alpha = 0.95f), 0.35f to C.Bg.copy(alpha = 0.6f), 0.7f to Color.Transparent)))
             }
         }
-        Column(Modifier.fillMaxSize().padding(start = 64.dp)) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 48.dp, end = 40.dp, top = 14.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f)) { LoadingStrip() }
-                if (loading) CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(12.dp))
-                // Build number, always visible next to the clock.
-                Text("Build $build", color = C.Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.background(C.Surface2.copy(alpha = 0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
-                Spacer(Modifier.width(12.dp))
-                Clock()
-            }
+        Column(Modifier.fillMaxSize()) {
+            CinemaHeader(tab, loading, build) { tab = it }
+            if (loading) Box(Modifier.padding(horizontal = 28.dp)) { LoadingStrip() }
             Box(Modifier.fillMaxSize()) {
                 when (tab) {
                     Tab.Home -> HomeScreen(goTo = { tab = it })
@@ -141,8 +135,7 @@ private fun Root() {
                 }
             }
         }
-        Box(Modifier.fillMaxSize().padding(start = 76.dp), contentAlignment = Alignment.BottomCenter) { HintBar(tab) }
-        Sidebar(tab, onSelect = { tab = it }, build = build)
+        if (tab != Tab.Home) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { HintBar(tab) }
         ScorePopupHost()
         ReminderHost()
         NewEpisodeHost()
@@ -158,104 +151,59 @@ private fun Root() {
     }
 }
 
-/** Left-hand menu: a slim strip of icons that opens with names when you move onto it. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun Sidebar(tab: Tab, onSelect: (Tab) -> Unit, build: Int) {
-    var expanded by androidx.compose.runtime.remember { mutableStateOf(false) }
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    val scope = app.sideline.tv.ui.rememberSafeScope()
-    val width by androidx.compose.animation.core.animateDpAsState(if (expanded) 232.dp else 76.dp, label = "sidebar")
-    val requesters = androidx.compose.runtime.remember { Tab.entries.associateWith { FocusRequester() } }
-    Box(
-        Modifier.fillMaxHeight().width(width)
-            // Open: solid on the left, fading to clear on the right. Closed: the plain strip.
-            .background(
-                if (expanded) Brush.horizontalGradient(0f to C.Rail, 0.45f to C.Rail.copy(alpha = 0.92f), 0.8f to C.Rail.copy(alpha = 0.45f), 1f to Color.Transparent)
-                else Brush.horizontalGradient(listOf(C.Rail, C.Rail)),
-            )
-            .onFocusChanged { expanded = it.hasFocus }
-            .focusProperties { enter = { requesters[tab]?.orDefault() ?: FocusRequester.Default } }
-            .focusGroup(),
-    ) {
-        Column(Modifier.fillMaxHeight().padding(start = 12.dp, top = 18.dp, bottom = 12.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.height(30.dp).padding(start = 6.dp), contentAlignment = Alignment.CenterStart) {
-                if (expanded) androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(app.sideline.tv.R.drawable.logo_wordmark),
-                    contentDescription = "Empire TV", modifier = Modifier.height(28.dp),
-                ) else androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(app.sideline.tv.R.drawable.empire_mark),
-                    contentDescription = "Empire TV", modifier = Modifier.size(30.dp),
-                )
+private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -> Unit) {
+    val focus = LocalFocusManager.current
+    val scope = rememberSafeScope()
+    val targets = remember { Tab.entries.associateWith { FocusRequester() } }
+    val order = remember { listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Movies, Tab.Series, Tab.Sports, Tab.Discover, Tab.Settings) }
+    var profile by remember { mutableStateOf(false) }
+    if (profile) ProfilesDialog(onDismiss = { profile = false })
+    Row(Modifier.fillMaxWidth().height(52.dp)
+        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .88f), Color.Black.copy(alpha = .35f), Color.Transparent)))
+        .padding(horizontal = 24.dp)
+        .focusProperties { enter = { targets.getValue(tab).orDefault() } }.focusGroup(),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val gold = C.Gold
+            androidx.compose.foundation.Canvas(Modifier.size(26.dp)) {
+                for (n in -3..3) {
+                    val x = size.width * (.5f + n * .14f)
+                    val y = size.height * (.14f + kotlin.math.abs(n) * .19f)
+                    drawLine(gold, Offset(x, y), Offset(x, size.height * .94f), 1.4.dp.toPx())
+                    if (n != 0) drawLine(gold, Offset(x,y), Offset(x - kotlin.math.sign(n.toFloat()) * size.width * .14f,y), 1.4.dp.toPx())
+                }
             }
-            Spacer(Modifier.height(6.dp))
-            // OK opens the section and moves into it, which closes the menu.
-            Tab.entries.forEach { t ->
-                SideItem(t, t == tab, expanded, requesters.getValue(t)) {
-                    onSelect(t)
+            Text("EMPIRE TV", fontSize = 14.sp, letterSpacing = 2.5.sp, color = gold, maxLines = 1, modifier = Modifier.padding(start = 7.dp))
+        }
+        order.forEach { t ->
+            var active by remember { mutableStateOf(false) }
+            Box(Modifier.focusRequester(targets.getValue(t)).onFocusChanged { active = it.isFocused }
+                .height(36.dp).background(if (active) C.Accent else Color.Transparent, RoundedCornerShape(7.dp))
+                .clickable {
+                    select(t)
                     scope.launch {
-                        kotlinx.coroutines.delay(180)   // let the new section appear first
-                        if (!focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right))
-                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next)
+                        androidx.compose.runtime.withFrameNanos { }
+                        if (active) focus.moveFocus(FocusDirection.Down)
                     }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            ProfileItem(expanded)
-            Text(if (expanded) "Empire TV · build $build" else "b$build", color = C.Faint, fontSize = 12.sp, maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp))
-        }
-    }
-}
-
-/** The current person; OK opens "Who's watching?". */
-@Composable
-private fun ProfileItem(expanded: Boolean) {
-    var open by androidx.compose.runtime.remember { mutableStateOf(false) }
-    val p = app.sideline.tv.data.Profiles.current
-    if (open) ProfilesDialog(onDismiss = { open = false })
-    FocusCard(onClick = { open = true }, shape = RoundedCornerShape(10.dp), scaleOnFocus = 1f,
-        modifier = Modifier.height(48.dp).fillMaxWidth()) { f ->
-        Box(Modifier.matchParentSize().background(if (f) C.Surface2 else Color.Transparent))
-        Row(Modifier.fillMaxSize().padding(horizontal = if (expanded) 10.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center) {
-            ProfileAvatar(p, 30.dp)
-            if (expanded) {
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(p.name, color = if (f) C.Text else C.Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text("Switch profile", color = C.Faint, fontSize = 11.sp, maxLines = 1)
-                }
+                }.padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
+                val tint = if (active) C.OnAccent else C.Text
+                if (t == Tab.Settings || t == Tab.Discover) {
+                    androidx.compose.material3.Icon(t.icon, t.label, Modifier.size(21.dp), tint = tint)
+                } else Text(t.label, color = tint, fontSize = 15.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                if (t == tab && !active) Box(Modifier.align(Alignment.BottomCenter).width(22.dp).height(2.dp).background(C.Accent))
             }
         }
-    }
-}
-
-@Composable
-private fun SideItem(t: Tab, selected: Boolean, expanded: Boolean, r: FocusRequester, onClick: () -> Unit) {
-    FocusCard(
-        onClick = onClick, shape = RoundedCornerShape(10.dp), scaleOnFocus = 1f,
-        modifier = Modifier.focusRequester(r).height(44.dp).fillMaxWidth(),
-    ) { f ->
-        // Selected = accent outline and accent text on a faint accent wash; selected-and-highlighted = white text.
-        Box(
-            Modifier.matchParentSize()
-                .background(when { f -> C.Surface2; selected -> C.Accent.copy(alpha = 0.14f); else -> Color.Transparent })
-                .border(if (selected) 1.5.dp else 0.dp, if (selected) C.Accent else Color.Transparent, RoundedCornerShape(10.dp)),
-        )
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = if (expanded) 14.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
-        ) {
-            val tint = when { f -> C.Text; selected -> C.Accent; else -> C.Muted }
-            androidx.compose.material3.Icon(t.icon, contentDescription = t.label, tint = tint, modifier = Modifier.size(21.dp))
-            if (expanded) {
-                Spacer(Modifier.width(14.dp))
-                Text(t.label, color = tint, fontSize = 16.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1,
-                    modifier = Modifier.weight(1f))
-                if (selected) Box(Modifier.size(5.dp).background(C.Accent, androidx.compose.foundation.shape.CircleShape))
+        FocusCard(onClick = { profile = true }, modifier = Modifier.size(32.dp), scaleOnFocus = 1f) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                ProfileAvatar(app.sideline.tv.data.Profiles.current, 25.dp)
             }
+        }
+        if (loading) CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Clock()
+            Text("B$build", color = C.Muted, fontSize = 10.sp)
         }
     }
 }
@@ -303,7 +251,7 @@ private fun UpdateBanner(build: Int) {
         }
     }
     val text = show ?: return
-    Box(Modifier.fillMaxSize().padding(top = 18.dp), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().padding(top = 54.dp), contentAlignment = Alignment.TopCenter) {
         Text(text, color = C.OnAccent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.background(C.Accent, RoundedCornerShape(50)).padding(horizontal = 22.dp, vertical = 10.dp))
     }
@@ -381,7 +329,7 @@ private fun Clock() {
             kotlinx.coroutines.delay(60_000 - now % 60_000)
         }
     }
-    Text(timeOf(now), color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    Text(timeOf(now), color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
 }
 
 /** Each time the app opens: a reminder if any IPTV account expires within 7 days (or already has). */

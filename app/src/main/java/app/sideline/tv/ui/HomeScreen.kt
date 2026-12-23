@@ -4,7 +4,10 @@ import app.sideline.tv.data.Series
 import app.sideline.tv.data.Movie
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.em
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.Text
@@ -76,18 +79,24 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
         }
             .sortedWith(compareBy({ !it.isLive }, { it.isFinal }, { it.startMillis }))
     }
-    val liveNow = remember(allGames, mine) { allGames.filter { it.isLive && it !in mine }.take(15) }
     val watch by prefs.watchlist.collectAsState()
-    val moviesW by SidelineApp.repo.movies.collectAsState()
-    val seriesW by SidelineApp.repo.series.collectAsState()
-    val watchItems: List<Any> = remember(watch, moviesW, seriesW) {
-        watch.mapNotNull { k ->
-            when {
-                k.startsWith("vod:") -> moviesW.firstOrNull { "vod:${it.key}" == k }
-                k.startsWith("series:") -> seriesW.firstOrNull { "series:${it.accountId}:${it.seriesId}" == k }
-                else -> null
+    val watchItems by produceSafe(emptyList<Any>(), watch, movies, series) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val wanted = watch.toList()
+            val found = mutableMapOf<String, Any>()
+            if (wanted.isNotEmpty()) {
+                val keys = wanted.toHashSet()
+                for (m in movies) {
+                    val key = "vod:${m.key}"
+                    if (key in keys) found[key] = m
+                }
+                for (show in series) {
+                    val key = "series:${show.accountId}:${show.seriesId}"
+                    if (key in keys) found[key] = show
+                }
             }
-        }.take(30)
+            wanted.mapNotNull { found[it] }.take(30)
+        }
     }
     val recentCh = remember(recent, channels) { recent.mapNotNull { repo.channel(it) }.filterNot { app.sideline.tv.data.isEventChannel(it.baseName) } }
     val favOrder by prefs.favOrder.collectAsState()
@@ -96,121 +105,128 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
     // Sorting the whole library takes a moment on the stick, so it's done off the main thread.
     val latestMovies by produceSafe(emptyList<app.sideline.tv.data.Movie>(), movies) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            if (movies.none { it.year != null }) movies.takeLast(30).reversed()
-            else movies.filter { it.year != null }.sortedWith(compareByDescending<app.sideline.tv.data.Movie> { it.year }.thenByDescending { it.added }).take(30)
+            latestReleases(movies)
         }
     }
     // Your series: ones you've watched (most recent first), then ones you've starred.
     val favSeries by prefs.favSeries.collectAsState()
     val watchedSeries by prefs.watchedSeries.collectAsState()
     val yourSeries = remember(series, favSeries, watchedSeries) {
+        if (watchedSeries.isEmpty() && favSeries.isEmpty()) return@remember emptyList<Series>()
         val byKey = series.associateBy { "${it.accountId}:${it.seriesId}" }
         (watchedSeries + favSeries).distinct().mapNotNull { byKey[it] }
     }
 
+    val homeStore = remember { ctx.getSharedPreferences(app.sideline.tv.data.Profiles.store("sideline"), 0) }
+    var layout by remember { mutableStateOf(HomeLayout.decode(homeStore.getString("homeRows", "").orEmpty())) }
+    var editing by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+    if (editing) CustomizeHome(layout, { editing = false }) {
+        layout = it
+        homeStore.edit().putString("homeRows", it.encode()).apply()
+        editing = false
+    }
+    val sports = remember(mine, allGames) {
+        (mine + allGames.filterNot { it.isFinal }.sortedBy { it.startMillis })
+            .distinctBy { it.id }.sortedBy { if (it.isLive) 0 else if (it.isFinal) 2 else 1 }.take(40)
+    }
     LazyColumn(
-        contentPadding = PaddingValues(start = 48.dp, top = 8.dp, end = 48.dp, bottom = 60.dp),
-        verticalArrangement = Arrangement.spacedBy(28.dp),
+        state = listState,
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (app.sideline.tv.data.Tmdb.configured) item(key = "hero") { ForYouHero() }
+        item(key = "hero") { CinemaFeature(latestMovies, atTop && !editing) { editing = true } }
         if (errors.isNotEmpty()) item(key = "provider-status") {
             Column(Modifier.fillMaxWidth().background(C.Surface).padding(horizontal = 14.dp, vertical = 9.dp)) {
                 errors.forEach { Text(it, color = C.Gold, fontSize = 13.sp) }
                 Text("Settings → Diagnostics centre → Provider health", color = C.Muted, fontSize = 12.sp)
             }
         }
-        val contMovies = progress.filter { it.kind == "movie" }
-        val contSeries = progress.filter { it.kind == "episode" }
-        if (contMovies.isNotEmpty()) item {
-            Column {
-                SectionTitle("Continue watching · Movies")
-                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items((contMovies.take(20)).distinctBy { it.key }, key = { it.key }) { p -> ProgressCard(p, onClick = { Play.resume(ctx, p) }) }
-                }
-            }
-        }
-        if (contSeries.isNotEmpty()) item {
-            Column {
-                SectionTitle("Continue watching · Series")
-                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items((contSeries.take(20)).distinctBy { it.key }, key = { it.key }) { p -> ProgressCard(p, onClick = { Play.resume(ctx, p) }) }
-                }
-            }
-        }
-        if (upNext.isNotEmpty()) item {
-            Column {
-                SectionTitle("Up next · from Trakt")
-                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items((upNext.take(20)).distinctBy { "un:${it.series.accountId}:${it.episode.id}" }, key = { "un:${it.series.accountId}:${it.episode.id}" }) { u -> UpNextCard(u) }
-                }
-            }
-        }
-        if (watchItems.isNotEmpty()) item {
-            Column {
-                SectionTitle("Your watchlist")
-                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items((watchItems).distinctBy { (if (it is Movie) "m" else "s") + it.hashCode() }, key = { (if (it is Movie) "m" else "s") + it.hashCode() }) { x ->
-                        when (x) {
-                            is Movie -> PosterCard(x.name, x.poster, onClick = { Pages.movie(x) }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = x)) })
-                            is Series -> PosterCard(x.name, x.cover, onClick = { Pages.series(x) }, kind = "series", onMenu = { TitleOptions.show(OptTarget(series = x)) })
+        for (shelf in layout.rows) {
+            if (shelf in layout.hidden) continue
+            when (shelf) {
+                Shelf.Continue -> if (progress.isNotEmpty()) item(key = shelf.name) {
+                    Column {
+                        Text(shelf.label, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
+                            items(progress.take(30).distinctBy { it.key }, key = { it.key }) { p ->
+                                ProgressCard(p, onClick = { Play.resume(ctx, p) }, compact = true)
+                            }
                         }
                     }
                 }
-            }
-        }
-        if (favList.isNotEmpty()) item {
-            Column {
-                SectionTitle("On now · your favourites")
-                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items((favList).distinctBy { it.key }, key = { it.key }) { c -> OnNowCard(c, onClick = { Play.channel(ctx, c, favList) }) }
+                Shelf.Trakt -> if (upNext.isNotEmpty()) item(key = shelf.name) {
+                    Column {
+                        SectionTitle(shelf.label)
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                            items((upNext.take(20)).distinctBy { "un:${it.series.accountId}:${it.episode.id}" }, key = { "un:${it.series.accountId}:${it.episode.id}" }) { u -> UpNextCard(u) }
+                        }
+                    }
                 }
-            }
-        }
-        if (mine.isNotEmpty()) item {
-            Column {
-                SectionTitle("My Teams & followed games")
-                TvRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items((mine).distinctBy { it.id }, key = { it.id }) { g -> GameCard(g, g.id in followed, spoilerFree, onClick = { openGame = g }, compact = true) }
+                Shelf.Watchlist -> if (watchItems.isNotEmpty()) item(key = shelf.name) {
+                    Column {
+                        SectionTitle(shelf.label)
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                            items((watchItems).distinctBy { (if (it is Movie) "m" else "s") + it.hashCode() }, key = { (if (it is Movie) "m" else "s") + it.hashCode() }) { x ->
+                                when (x) {
+                                    is Movie -> PosterCard(x.name, x.poster, onClick = { Pages.movie(x) }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = x)) })
+                                    is Series -> PosterCard(x.name, x.cover, onClick = { Pages.series(x) }, kind = "series", onMenu = { TitleOptions.show(OptTarget(series = x)) })
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-        }
-        item { StandingsSection(allGames, favTeams, leagueOpts) }
-        if (liveNow.isNotEmpty()) item {
-            Column {
-                SectionTitle("Live in your leagues")
-                TvRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items((liveNow).distinctBy { it.id }, key = { it.id }) { g -> GameCard(g, g.id in followed, spoilerFree, onClick = { openGame = g }, compact = true) }
+                Shelf.Favourites -> if (favList.isNotEmpty()) item(key = shelf.name) {
+                    Column {
+                        SectionTitle(shelf.label)
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                            items((favList).distinctBy { it.key }, key = { it.key }) { c -> OnNowCard(c, onClick = { Play.channel(ctx, c, favList) }) }
+                        }
+                    }
                 }
-            }
-        }
-        if (recentCh.isNotEmpty()) item {
-            Column {
-                SectionTitle("Recently watched")
-                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items((recentCh).distinctBy { it.key }, key = { it.key }) { c -> PosterCard(c.name, c.logo, wide = true, onClick = { Play.channel(ctx, c, recentCh) }) }
+                Shelf.Recent -> if (recentCh.isNotEmpty()) item(key = shelf.name) {
+                    Column {
+                        SectionTitle(shelf.label)
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                            items((recentCh).distinctBy { it.key }, key = { it.key }) { c -> OnNowCard(c, favourite = c.key in favCh, onClick = { Play.channel(ctx, c, recentCh) }) }
+                        }
+                    }
                 }
-            }
-        }
-        if (movies.isNotEmpty()) item {
-            Column {
-                SectionTitle("Latest movie releases")
-                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items((latestMovies).distinctBy { it.key }, key = { it.key }) { m -> PosterCard(m.name, m.poster, onClick = { openMovie = m }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = m)) }) }
+                Shelf.Releases -> if (latestMovies.isNotEmpty()) item(key = shelf.name) {
+                    Column {
+                        SectionTitle(shelf.label)
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                            items((latestMovies).distinctBy { it.key }, key = { it.key }) { m -> PosterCard(m.name, m.poster, onClick = { openMovie = m }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = m)) }) }
+                        }
+                    }
                 }
-            }
-        }
-        if (yourSeries.isNotEmpty()) item {
-            Column {
-                SectionTitle("Your series")
-                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                    items((yourSeries).distinctBy { "${it.accountId}:${it.seriesId}" }, key = { "${it.accountId}:${it.seriesId}" }) { s -> SeriesTile(s, onClick = { openSeries = s }) }
+                Shelf.Series -> if (yourSeries.isNotEmpty()) item(key = shelf.name) {
+                    Column {
+                        SectionTitle(shelf.label)
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                            items((yourSeries).distinctBy { "${it.accountId}:${it.seriesId}" }, key = { "${it.accountId}:${it.seriesId}" }) { s -> SeriesTile(s, onClick = { openSeries = s }) }
+                        }
+                    }
                 }
+                Shelf.Sports -> if (sports.isNotEmpty()) item(key = shelf.name) {
+                    Column {
+                        SectionTitle(shelf.label)
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
+                            items(sports, key = { it.id }) { g ->
+                                GameCard(g, g.id in followed, spoilerFree, onClick = { openGame = g }, compact = true)
+                            }
+                        }
+                    }
+                }
+                Shelf.Tables -> item(key = shelf.name) { StandingsSection(allGames, favTeams, leagueOpts) }
             }
         }
-        if (mine.isEmpty() && liveNow.isEmpty()) item {
-            Column {
-                SectionTitle("Sports")
-                Chip("Pick your leagues & teams", selected = true, onClick = { goTo(Tab.Settings) })
+        item(key = "customize") {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Chip("Customize Home", false, { editing = true })
+                Chip("Discover", false, { goTo(Tab.Discover) })
+                Chip("Sports", false, { goTo(Tab.Sports) })
             }
         }
     }
@@ -222,7 +238,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
 
 /** Favourite channel with what's on now and how far through it is. Menu (≡) = channel options. */
 @Composable
-fun OnNowCard(c: app.sideline.tv.data.Channel, onClick: () -> Unit) {
+fun OnNowCard(c: app.sideline.tv.data.Channel, favourite: Boolean = true, onClick: () -> Unit) {
     val guideVersion by app.sideline.tv.data.FullGuide.version.collectAsState()
     var now by remember(c.key) { mutableStateOf<app.sideline.tv.data.EpgItem?>(null) }
     var next by remember(c.key) { mutableStateOf<app.sideline.tv.data.EpgItem?>(null) }
@@ -232,7 +248,7 @@ fun OnNowCard(c: app.sideline.tv.data.Channel, onClick: () -> Unit) {
         now = items.firstOrNull { t in it.start until it.end }
         next = items.firstOrNull { it.start >= t }
     }
-    FocusCard(onClick = onClick, onMenu = { ChannelMenu.open(c, inFavourites = true) },
+    FocusCard(onClick = onClick, onMenu = { ChannelMenu.open(c, inFavourites = favourite) },
         modifier = Modifier.width(300.dp).height(132.dp)) { _ ->
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(14.dp)) {
             androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -252,103 +268,6 @@ fun OnNowCard(c: app.sideline.tv.data.Channel, onClick: () -> Unit) {
                 }
                 Text("Ends ${timeOf(p.end * 1000)}" + (next?.let { "  ·  Next: ${it.title}" } ?: ""), color = C.Faint, fontSize = 12.sp,
                     maxLines = 1, modifier = Modifier.padding(top = 4.dp))
-            }
-        }
-    }
-}
-
-/**
- * Big banner at the top of Home: first what you were last watching (with Resume), then what's trending this week
- * that you can watch. The picture fills the screen behind. › moves on; it also moves on by itself every 9 s
- * while you're elsewhere on the page.
- */
-@Composable
-private fun ForYouHero() {
-    val ctx = LocalContext.current
-    val raw by app.sideline.tv.data.Discover.raw.collectAsState()
-    val progress by SidelineApp.progress.entries.collectAsState()
-    val movies by SidelineApp.repo.movies.collectAsState()
-    val seriesAll by SidelineApp.repo.series.collectAsState()
-    val index = rememberLibraryIndex()
-    SafeEffect(Unit) { app.sideline.tv.data.Discover.load(); app.sideline.tv.data.TmdbApi.genres() }
-    val last = progress.firstOrNull()
-    val lastArt = rememberTmdbArt(last?.title ?: "", last?.kind == "episode")
-    val picks = remember(raw, index) {
-        val lists = raw.filter { it.first.startsWith("Trending") || it.first.startsWith("New") }.map { it.second }
-        val all = lists.flatten().filter { it.backdrop != null }.distinctBy { (if (it.isTv) "t" else "m") + it.tmdbId }
-        val playable = if (index == null) emptyList() else all.filter { t -> if (t.isTv) index.series(t) != null else index.movie(t) != null }
-        (playable.ifEmpty { all }).take(7)
-    }
-    val count = picks.size + (if (last != null) 1 else 0)
-    if (count == 0) return
-    var i by remember { mutableStateOf(0) }
-    var focused by remember { mutableStateOf(false) }
-    val k = i % count
-    val showLast = last != null && k == 0
-    val cur = if (showLast) null else picks[k - (if (last != null) 1 else 0)]
-    val backdrop = if (showLast) lastArt?.backdrop ?: last?.image else cur?.backdrop
-    SafeEffect(backdrop) { Backdrop.url.value = backdrop }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Backdrop.url.value = null } }
-    SafeEffect(focused, count) {
-        while (!focused) { kotlinx.coroutines.delay(9000); i = (i + 1) % count }
-    }
-    val m = cur?.let { if (!it.isTv) index?.movie(it) else null }
-    val sr = cur?.let { if (it.isTv) index?.series(it) else null }
-
-    val label: String; val kindLabel: String; val title: String; val meta: String; val overview: String
-    if (showLast && last != null) {
-        label = "CONTINUE WATCHING"; kindLabel = if (last.kind == "episode") "Series" else "Movie"
-        title = lastArt?.title ?: app.sideline.tv.data.MovieInfoService.cleanTitle(last.title).first
-        meta = listOfNotNull(last.subtitle.takeIf { it.isNotBlank() }, "${fmtLeft((last.duration - last.position).coerceAtLeast(0))} left",
-            lastArt?.year?.takeIf { it.isNotBlank() }).joinToString(" · ")
-        overview = lastArt?.overview ?: ""
-    } else {
-        val c = cur!!
-        label = "TRENDING THIS WEEK"; kindLabel = if (c.isTv) "Series" else "Movie"
-        title = c.title
-        meta = listOfNotNull(app.sideline.tv.data.TmdbApi.genreNames(c).take(2).joinToString(", ").takeIf { it.isNotBlank() },
-            c.year.takeIf { it.isNotBlank() }, c.score?.let { "★ %.1f".format(it) }).joinToString(" · ")
-        overview = c.overview
-    }
-
-    Column(Modifier.fillMaxWidth().heightIn(min = 300.dp).padding(top = 40.dp), verticalArrangement = Arrangement.Bottom) {
-        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(label, color = C.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
-            Text(kindLabel, color = C.Muted, fontSize = 12.sp)
-        }
-        Text(title, color = C.Text, fontSize = 44.sp, lineHeight = 1.2.em, fontWeight = FontWeight.Bold, maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp).width(700.dp))
-        Text(meta, color = C.Muted, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
-        if (showLast && last != null) androidx.compose.foundation.layout.Box(
-            Modifier.padding(top = 8.dp).width(220.dp).height(4.dp).background(C.Surface2, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)),
-        ) {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(last.fraction.fracIn(0f, 1f)).height(4.dp).background(C.Accent, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)))
-        }
-        if (overview.isNotBlank()) Text(overview, color = C.Text, fontSize = 15.sp, lineHeight = 1.4.em, maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp).width(620.dp))
-        androidx.compose.foundation.layout.Row(
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(top = 14.dp).onFocusChanged { focused = it.hasFocus },
-        ) {
-            if (showLast && last != null) {
-                Chip("▶  Resume", true, onClick = { Play.resume(ctx, last) })
-                Chip("Details", false, onClick = {
-                    if (last.kind == "movie") movies.firstOrNull { Play.movieKey(it) == last.key }?.let { Pages.movie(it) }
-                    else seriesAll.firstOrNull { it.accountId == last.accountId && it.seriesId == last.seriesId }?.let { Pages.series(it) }
-                })
-            } else {
-                if (m != null) Chip("▶  Play", true, onClick = { Play.movie(ctx, m) })
-                Chip("Details", m == null, onClick = { Pages.open(Page.Title(cur!!, m, sr)) })
-            }
-            Chip("›  More", false, onClick = { i = (i + 1) % count })
-            androidx.compose.foundation.layout.Spacer(Modifier.width(14.dp))
-            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (0 until count).forEach { d ->
-                    androidx.compose.foundation.layout.Box(Modifier.height(4.dp).width(if (d == k) 18.dp else 6.dp)
-                        .background(if (d == k) C.Accent else C.Faint, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)))
-                }
             }
         }
     }

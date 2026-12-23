@@ -20,9 +20,11 @@ data class Palette(
     val live: Long = 0xFFFF4757, val gold: Long = 0xFFF5C451, val geometric: Boolean = true,
 )
 
-/** Themes you can pick in Settings → Theme. "Midnight teal" is the default. */
+/** Themes you can pick in Settings → Theme. Cinema Gold is the default. */
 object Themes {
     val all = listOf(
+        Palette("cinema", "Cinema Gold", 0xFF050608, 0xFF17191C, 0xFF2A2C30, 0xFF090A0B, 0xFFFFD878, 0xFF161006,
+            text = 0xFFFFFCF6, muted = 0xFFC8CBD1, faint = 0xFFA6AAB1, gold = 0xFFFFD878, geometric = false),
         Palette("teal", "Midnight teal", 0xFF121519, 0xFF1C2027, 0xFF282D36, 0xFF161920, 0xFF31B9D9, 0xFF071418),
         Palette("lavender", "Lavender", 0xFF2A2C47, 0xFF3A3D60, 0xFF4E5279, 0xFF24263F, 0xFFF7F5FF, 0xFF262842,
             text = 0xFFFFFFFF, muted = 0xFFC3C5E0, faint = 0xFF9093B6, live = 0xFFFF3D57, gold = 0xFFFFCB5C, geometric = false),
@@ -99,6 +101,8 @@ class FontChoice(val id: String, val name: String, val note: String, val family:
 
 object Fonts {
     val all = listOf(
+        Palette("cinema", "Cinema Gold", 0xFF050608, 0xFF17191C, 0xFF2A2C30, 0xFF090A0B, 0xFFFFD878, 0xFF161006,
+            text = 0xFFFFFCF6, muted = 0xFFC8CBD1, faint = 0xFFA6AAB1, gold = 0xFFFFD878, geometric = false),
         FontChoice("grotesk", "Space Grotesk", "Geometric · default", Grotesk, 1.0f),
         FontChoice("inter", "Inter", "Clean and neutral", Inter, 1.0f),
         FontChoice("montserrat", "Montserrat", "Wide and bold", family(R.font.montserrat_regular, R.font.montserrat_medium, R.font.montserrat_bold), 0.93f),
