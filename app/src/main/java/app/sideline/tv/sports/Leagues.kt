@@ -107,6 +107,7 @@ data class Game(
     val soccer: SoccerInfo? = null,
     val hockey: HockeyInfo? = null,
     val venue: String = "",
+    val line: String = "",
 ) {
     val isLive get() = state == "in"
     val isFinal get() = state == "post"

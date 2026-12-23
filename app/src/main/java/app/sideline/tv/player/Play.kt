@@ -10,7 +10,7 @@ import app.sideline.tv.data.Movie
 /** Hands what to play to PlayerActivity. Kept in memory so long channel lists don't go through an Intent. */
 object Play {
     sealed class Item {
-        data class Live(val channel: Channel, val queue: List<Channel>) : Item()
+        data class Live(val channel: Channel, val queue: List<Channel>, val game:app.sideline.tv.sports.Game?=null) : Item()
         data class Vod(
             val key: String, val title: String, val url: String, val subtitle: String = "",
             /** Set for movies so the pause screen can show the description. */
@@ -37,8 +37,8 @@ object Play {
         })
     }
 
-    fun channel(ctx: Context, c: Channel, queue: List<Channel> = listOf(c)) =
-        launch(ctx, Item.Live(c, queue.ifEmpty { listOf(c) }))
+    fun channel(ctx: Context, c: Channel, queue: List<Channel> = listOf(c), game:app.sideline.tv.sports.Game?=null) =
+        launch(ctx, Item.Live(c, queue.ifEmpty { listOf(c) },game))
 
     /** Watch a past programme from the start (catch-up channels only). */
     fun catchUp(ctx: Context, c: Channel, item: app.sideline.tv.data.EpgItem) {

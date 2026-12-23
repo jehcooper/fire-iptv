@@ -127,9 +127,10 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
         homeStore.edit().putString("homeRows", it.encode()).apply()
         editing = false
     }
-    val sports = remember(mine, allGames) {
+    val deskOptions by app.sideline.tv.sports.SportsDesk.settings.collectAsState()
+    val sports = remember(mine, allGames,deskOptions) {
         (mine + allGames.filterNot { it.isFinal }.sortedBy { it.startMillis })
-            .distinctBy { it.id }.sortedBy { if (it.isLive) 0 else if (it.isFinal) 2 else 1 }.take(40)
+            .distinctBy { it.id }.sortedBy { if(app.sideline.tv.sports.SportsDesk.on("sync")) app.sideline.tv.sports.SportsDesk.priority(it) else 0 }.sortedBy { if (it.isLive) 0 else if (it.isFinal) 2 else 1 }.take(40)
     }
     LazyColumn(
         state = listState,

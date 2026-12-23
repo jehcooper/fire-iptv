@@ -290,7 +290,7 @@ class PlayerActivity : ComponentActivity() {
         })
 
         when (item) {
-            is Play.Item.Live -> { queue = item.queue; tune(item.channel) }
+            is Play.Item.Live -> { queue = item.queue; tune(item.channel,game=item.game) }
             is Play.Item.Vod -> {
                 vodItem = item
                 live = false
@@ -312,7 +312,7 @@ class PlayerActivity : ComponentActivity() {
         }
 
         val ui = getSharedPreferences("player_ui", MODE_PRIVATE)
-        statsOn = ui.getBoolean("stats", true)
+        statsOn = false
         val kind = if (item is Play.Item.Vod) "vod" else "live"
         if (!ui.getBoolean("keys_$kind", false)) {
             ui.edit().putBoolean("keys_$kind", true).apply()
@@ -333,17 +333,6 @@ class PlayerActivity : ComponentActivity() {
                 promptJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(60_000); reminder = null }
             }
         }
-        // Games starting: offer to watch or pin, instead of a passive pop-up.
-        lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
-            SidelineApp.scores.alerts.collect { a ->
-                if (a.kind == AlertKind.STARTED || a.kind == AlertKind.STARTING_SOON) {
-                    prompt = a
-                    promptJob?.cancel()
-                    promptJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(15_000); prompt = null }
-                }
-            }
-        }
-
         setSafeContent {
             SidelineTheme {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -371,7 +360,7 @@ class PlayerActivity : ComponentActivity() {
                     PinnedTicker()
                     StartPrompt()
                     ReminderPrompt()
-                    ScorePopupHost(skipStarts = true)
+                    ScorePopupHost(mode=if(live && !catchUp) "live" else "vod", watching=if(live && !catchUp) curGame?.id else null)
                     if (gamesPanel) GamesPanel()
                     if (channelPanel) ChannelPanel()
                     app.sideline.tv.ui.ChannelMenuHost()
@@ -669,6 +658,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Which game this channel is showing (from the game finder), for the stats panel and "Catch me up". */
     private fun detectGame(c: Channel, known: Game?) {
+        statsOn=false
         curGame = known
         catchUpGame = null
         lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
@@ -677,7 +667,11 @@ class PlayerActivity : ComponentActivity() {
                 val games = SidelineApp.scores.board.value.values.flatten().distinctBy { it.id }
                     .filter { it.isLive || (it.state == "pre" && it.startMillis < soon) }
                 games.firstOrNull { g -> GameMatcher.cached(g.id)?.any { it.channel.key == c.key && it.strong } == true }
-                    ?: games.firstOrNull { g -> GameMatcher.cached(g.id)?.any { it.channel.key == c.key } == true }
+                    ?: games.filter { g -> GameMatcher.cached(g.id)?.any { it.channel.key == c.key } == true }.singleOrNull()
+                    ?: games.filter { it.isLive }.firstOrNull { game ->
+                        if(current?.key!=c.key) return@launch
+                        GameMatcher.quick(game,repo).any { it.channel.key==c.key && it.strong }
+                    }
             }
             if (current?.key != c.key) return@launch
             curGame = g
@@ -696,7 +690,7 @@ class PlayerActivity : ComponentActivity() {
         val spoilerFree by prefs.spoilerFree.collectAsState()
         fun fresh(g: Game) = board.values.flatten().firstOrNull { it.id == g.id } ?: g
         val g = curGame?.let { fresh(it) }
-        if (g != null && statsOn && !spoilerFree && live && !catchUp && !gamesPanel && !channelPanel && catchUpGame == null) StatsPanel(g)
+        if (g != null && statsOn && !spoilerFree && live && !catchUp && !gamesPanel && !channelPanel && catchUpGame == null) app.sideline.tv.ui.GameCentre(g,true){setStats(false)}
         catchUpGame?.let { CatchUpCard(fresh(it)) }
         if (nextLabel == null) skipLabel?.let { SkipPrompt(it) }
         nextLabel?.let { NextEpisodeCard(it, nextIn) }
@@ -814,7 +808,7 @@ class PlayerActivity : ComponentActivity() {
 
     // A key press that goes wrong is skipped and noted in the problem log instead of closing the app.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = try {
-        handleKey(event)
+        app.sideline.tv.ui.EventRemote.handle(this,event) || handleKey(event)
     } catch (e: RuntimeException) {
         app.sideline.tv.data.CrashLog.skipped(e, "remote key (player)"); true
     }

@@ -2,6 +2,7 @@ package app.sideline.tv.player
 
 import app.sideline.tv.data.Diagnostics
 import android.app.Activity
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -39,9 +40,9 @@ import app.sideline.tv.data.Net
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class ClipPlayerActivity : Activity() {
     companion object {
-        fun start(ctx: Context, url: String, title: String, hls: Boolean) {
+        fun start(ctx: Context, url: String, title: String, hls: Boolean, keys:List<String> = emptyList()) {
             ctx.startActivity(Intent(ctx, ClipPlayerActivity::class.java)
-                .putExtra("url", url).putExtra("title", title).putExtra("hls", hls))
+                .putStringArrayListExtra("reels",ArrayList(keys)).putExtra("url", url).putExtra("title", title).putExtra("hls", hls))
         }
     }
 
@@ -86,9 +87,20 @@ class ClipPlayerActivity : Activity() {
         metrics = Diagnostics.Monitor(p).also { it.begin("Clip") }
         p.setMediaItem(item)
         p.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) finish() }
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) {
+                val next=intent.getStringArrayListExtra("reels").orEmpty().drop(1)
+                if(next.isEmpty()) finish() else {
+                    val byKey=app.sideline.tv.sports.SportsDesk.clips.value.associateBy { it.key }
+                    val a=this@ClipPlayerActivity
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                        if(!a.isFinishing && !a.isDestroyed) app.sideline.tv.ui.playReels(a,next.mapNotNull { byKey[it] })
+                        a.finish()
+                    }
+                }
+            } }
             override fun onRenderedFirstFrame() {
                 gotPicture = true
+                intent.getStringArrayListExtra("reels")?.firstOrNull()?.let { app.sideline.tv.sports.SportsDesk.mark(it) }
                 view.removeCallbacks(pictureCheck)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {

@@ -19,9 +19,9 @@ import java.util.TimeZone
 object EspnClient {
     private const val SITE = "https://site.api.espn.com/apis/site/v2/sports"
 
-    suspend fun scoreboard(league: League): List<Game> = try {
+    suspend fun scoreboard(league: League, date:String?=null): List<Game> = try {
         if (league.kind == LeagueKind.CRICKET) cricket(league) else {
-            val q = if (league.query.isBlank()) "" else "?${league.query}"
+            val q = listOfNotNull(league.query.takeIf { it.isNotBlank() },date?.let { "dates=$it" }).joinToString("&").let { if(it.isEmpty()) "" else "?$it" }
             val root = Net.getJson("$SITE/${league.path}/scoreboard$q").obj()
             root?.get("events").arr()?.mapNotNull { it.obj() }?.flatMap { parseEvent(league, it) } ?: emptyList()
         }
@@ -162,6 +162,7 @@ object EspnClient {
             homeWinPct = c["situation"].obj()?.get("lastPlay").obj()?.get("probability").obj()?.s("homeWinPercentage")?.toDoubleOrNull()
                 ?: c["situation"].obj()?.get("probability").obj()?.s("homeWinPercentage")?.toDoubleOrNull(),
             soccer = if (league.path.startsWith("soccer")) parseSoccer(c) else null,
+            line = c["odds"].arr()?.firstOrNull().obj()?.s("details").orEmpty(),
             venue = c["venue"].obj()?.let { v ->
                 listOfNotNull(v.s("fullName"), v["address"].obj()?.s("city")).joinToString(", ")
             } ?: "",

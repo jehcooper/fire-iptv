@@ -76,6 +76,8 @@ fun buildNumber(ctx: android.content.Context): Int = try {
 object AppOpens { val count = mutableStateOf(0) }
 
 class MainActivity : ComponentActivity() {
+    override fun dispatchKeyEvent(event:android.view.KeyEvent):Boolean =
+        EventRemote.handle(this,event) || super.dispatchKeyEvent(event)
     override fun onStart() {
         super.onStart()
         AppOpens.count.value += 1
@@ -221,7 +223,7 @@ private fun HintBar(tab: Tab) {
         Tab.Search -> listOf("OK" to "Type / open", "←↑↓→" to "Move", "Back" to "Home")
         Tab.Live -> listOf("←↑↓→" to "Move", "OK" to "Play", "≡" to "Favourite / rename / hide", "Back" to "Home")
         Tab.Movies, Tab.Series -> listOf("←↑↓→" to "Move", "OK" to "Details", "≡" to "Options", "Back" to "Home")
-        Tab.Sports -> listOf("←↑↓→" to "Move", "OK" to "Game details", "≡" to "Pop-ups on/off", "Back" to "Home")
+        Tab.Sports -> listOf("←↑↓→" to "Move", "OK" to "Game details", "≡" to "Switch view", "Back" to "Home")
         Tab.Discover -> listOf("←↑↓→" to "Move", "OK" to "Open", "Back" to "Home")
         Tab.Settings -> listOf("←↑↓→" to "Move", "OK" to "Change", "Back" to "Home")
     }

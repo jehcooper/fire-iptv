@@ -64,6 +64,10 @@ import app.sideline.tv.sports.GameMatcher
 import app.sideline.tv.sports.Leagues
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import app.sideline.tv.sports.SportsDesk as Desk
+import androidx.compose.ui.input.key.*
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 private enum class StateFilter(val label: String) { ALL("All games"), LIVE("Live"), UPCOMING("Upcoming"), FINAL("Final") }
@@ -110,7 +114,13 @@ private fun dayLabel(ms: Long): String {
 @Composable
 fun SportsScreen(goTo: (Tab) -> Unit) {
     val prefs = SidelineApp.prefs
-    val board by SidelineApp.scores.board.collectAsState()
+    val scores by SidelineApp.scores.board.collectAsState()
+    val options by Desk.settings.collectAsState()
+    val clips by Desk.clips.collectAsState()
+    var customize by remember { mutableStateOf(false) }
+    var inbox by remember { mutableStateOf<String?>(null) }
+    var date by rememberSaveable { mutableStateOf("") }
+    var schedule by remember(date) { mutableStateOf<Map<String,List<Game>>?>(null) }
     val favLeagues by prefs.favLeagues.collectAsState()
     val followed by prefs.followedGames.collectAsState()
     val pinned by prefs.pinnedGames.collectAsState()
@@ -121,6 +131,24 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     val leagues = Leagues.all.filter { it.id in favLeagues } +
         confs.filter { it.id in favConfs }.map { Leagues.conferenceLeague(it) }
     val order = leagues.map { it.id }
+    val rev by SidelineApp.repo.liveRevision.collectAsState()
+    val watching=options["watch"]=="1"
+    SafeEffect(date,order) {
+        if(date!="") schedule=leagues.associate { l->l.id to app.sideline.tv.sports.EspnClient.scoreboard(l,date).filter { g->
+            java.text.SimpleDateFormat("yyyyMMdd",java.util.Locale.US).format(java.util.Date(g.startMillis))==date
+        } }
+    }
+    val source=if(date=="") scores else schedule.orEmpty()
+    val candidates=remember(source){source.values.flatten().distinctBy { it.id }.filterNot { it.isFinal }}
+    var playable by remember(rev,watching,date){mutableStateOf<Set<String>?>(null)}
+    SafeEffect(watching,rev,candidates.map { it.id to it.broadcasts }) {
+        if(watching) playable=withContext(Dispatchers.Default) {
+            candidates.filter { g->(GameMatcher.cached(g.id) ?: GameMatcher.quick(g,SidelineApp.repo)).isNotEmpty() }.map { it.id }.toSet()
+        }
+    }
+    val board=remember(source,watching,playable) { if(!watching) source else source.mapValues { (_,games)->games.filter { it.id in playable.orEmpty() } } }
+    if(customize) DeskOptions { customize=false }
+    inbox?.let { Highlights(it.ifBlank { null }) { inbox=null } }
 
     var stateF by rememberSaveable { mutableStateOf(StateFilter.ALL) }
     var sport by rememberSaveable { mutableStateOf("all") }
@@ -196,29 +224,55 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
         } }) stateF = StateFilter.ALL
     }
 
-    var listMode by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(
-        0f to Color(0xFF070B10), .28f to C.Bg, 1f to C.Bg)).padding(horizontal = 24.dp)) {
+    var listMode by rememberSaveable { mutableStateOf(Desk.on("board")) }
+    val priority=remember(shownGames,options,favTeams,pinned) {
+        shownGames.sortedWith(compareBy<Game>({if(it.isLive) 0 else if(it.isFinal) 2 else 1},{it.id !in pinned},{!isMine(it)},{Desk.priority(it)},{if(it.isFinal) -it.startMillis else it.startMillis}))
+    }
+    val hero=priority.firstOrNull()
+    val groups=remember(priority,options,clips,favTeams,sport) {
+        Desk.order().filter { Desk.on("row:"+it) }.map { title->title to when(title){
+            "My teams" -> priority.filter { isMine(it) }
+            "Live now" -> priority.filter { it.isLive }
+            "Starting soon" -> priority.filter { it.state=="pre" }
+            "Recent results" -> priority.filter { it.isFinal }
+            "Highlights" -> priority.filter { g->clips.any { it.game==g.id } }
+            else -> emptyList()
+        } }.filter { it.second.isNotEmpty() || it.first=="League standings" && sport=="all" }
+    }
+    Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 24.dp).onPreviewKeyEvent { e->
+        if(tables==null && e.key==Key.Menu) { if(e.type==KeyEventType.KeyUp) listMode=!listMode;true } else false
+    }) {
         if (tables == null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Sports Hub", color = C.Text, fontSize = 27.sp, fontWeight = FontWeight.Bold,
+                Text(if(listMode) "Sports Hub" else "My Sports", color = C.Text, fontSize = 27.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 5.dp, end = 18.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(5.dp)) {
-                    item { CinemaAction(if (listMode) "Cards" else "List view") { listMode = !listMode } }
+                    item { CinemaAction(if (listMode) "My Sports" else "All Games") { listMode = !listMode } }
+                    item { CinemaAction(if(date=="") "Schedule ▾" else date.takeLast(4)+" ▾"){picker="date"} }
+                    item { CinemaAction("Watchable only",watching){ Desk.toggle("watch") } }
+                    item { CinemaAction("Highlights  "+clips.count { !it.seen }) { inbox="" } }
+                    item { CinemaAction("Customize"){customize=true} }
                     item { CinemaAction("${stateF.label}  ${counts[stateF] ?: 0} ▾", stateF != StateFilter.ALL) { picker = "state" } }
                     item { CinemaAction("${favF.label} ▾", favF != FavFilter.ALL) { picker = "fav" } }
                     item { CinemaAction("Standings ▾") { picker = "tables" } }
                     item { CinemaAction("Settings") { goTo(Tab.Settings) } }
                 }
             }
+            if(!listMode && hero!=null) Spotlight(hero,isMine(hero),spoilerFree,{openGame=hero},{inbox=hero.id})
             val strip = rememberLazyListState()
-            SafeEffect(sport) {
+            SafeEffect(sport,listMode) {
+                if(sport=="all") return@SafeEffect
                 val index = shortcuts.indexOf(sport)
-                if (index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.index == index + 1 })
-                    strip.animateScrollToItem(index)
+                if (index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.index == index + (if(listMode) 1 else 4) })
+                    strip.animateScrollToItem(if(listMode) index else index+3)
             }
             LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)) {
+                if(!listMode) {
+                    item { CinemaAction("My teams",favF==FavFilter.MINE){favF=if(favF==FavFilter.MINE) FavFilter.ALL else FavFilter.MINE} }
+                    item { CinemaAction("Live  "+counts[StateFilter.LIVE],stateF==StateFilter.LIVE){stateF=if(stateF==StateFilter.LIVE) StateFilter.ALL else StateFilter.LIVE} }
+                    item { CinemaAction("Upcoming  "+counts[StateFilter.UPCOMING],stateF==StateFilter.UPCOMING){stateF=if(stateF==StateFilter.UPCOMING) StateFilter.ALL else StateFilter.UPCOMING} }
+                }
                 item { CinemaAction("Leagues ▾") { picker = "sport" } }
                 items(shortcuts, key = { it }) { id ->
                     val league = Leagues.byId(id)
@@ -243,14 +297,15 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
         if (t != null) {
             TablesView(t, remember(favTeams) { favTeams.map { it.substringAfter('|') }.toSet() })
         } else if (shownGames.isEmpty()) {
-            EmptyState("No games here", if (board.isEmpty()) "Loading scores…" else "Nothing matches these filters right now. Try “All games” or “All sports”.")
+            EmptyState("No games here", if(watching && playable==null) "Checking your channels…" else if(date!="" && schedule==null) "Loading schedule…" else "Nothing matches these filters right now. Try “All games” or “All sports”.")
         } else if (!listMode) {
             androidx.compose.runtime.key(sport, stateF, favF) {
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                     val cardWidth = (maxWidth - 36.dp) / 3
                     LazyColumn(Modifier.fillMaxSize().arrive(sport, 5f, 150), contentPadding = PaddingValues(bottom = 20.dp)) {
-                        items(sections, key = { it.first }) { (title, games) ->
-                            Column {
+                        items(groups, key = { it.first }) { (title, games) ->
+                            if(title=="League standings") StandingsSection(all,favTeams,order.map { it+"|standings" }.toSet())
+                            else Column {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
                                     if (title == "Live") Text("●  ", color = C.Live, fontSize = 16.sp)
                                     Text(if (title == "Live") "Live now" else title, color = C.Text,
@@ -260,7 +315,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                                 GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
                                     items(games.distinctBy { it.id }, key = { it.id }) { game ->
                                         MatchTile(game, Modifier.width(cardWidth), isMine(game), game.id in followed,
-                                            spoilerFree, { openGame = game }, { prefs.toggleFollow(game.id) })
+                                            spoilerFree, { if(title=="Highlights") inbox=game.id else openGame = game }, { prefs.toggleFollow(game.id) })
                                     }
                                 }
                             }
@@ -301,6 +356,10 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     }
 
     when (picker) {
+        "date" -> PickDialog("Schedule", listOf("" to "Current schedule")+(-3..7).map { d->
+            val day=java.util.Calendar.getInstance().apply { add(java.util.Calendar.DATE,d) }.time
+            java.text.SimpleDateFormat("yyyyMMdd",java.util.Locale.US).format(day) to if(d==0) "Today" else java.text.SimpleDateFormat("EEE d MMM",java.util.Locale.getDefault()).format(day)
+        },date,{date=it;picker=null},{picker=null})
         "state" -> PickDialog("Game status", StateFilter.values().map { it.name to "${it.label}  ${counts[it] ?: 0}" },
             stateF.name, onPick = { stateF = StateFilter.valueOf(it); shownId = null; picker = null }, onDismiss = { picker = null })
         "sport" -> PickDialog("Choose a league", (listOf("all") + leagues.map { it.id }.distinct()).map { id ->
@@ -473,7 +532,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
                     Text(if (GameMatcher.cached(game.id) == null) "Checking programme listings…" else "No match yet. See Full details → Guide categories.", color = C.Muted, fontSize = 13.sp)
                 }
                 else -> items((matches.take(8)).distinctBy { "ch-" + it.channel.key }, key = { "ch-" + it.channel.key }) { m ->
-                    MatchRow(m, onClick = { Play.channel(ctx, m.channel, matches.map { it.channel }) })
+                    MatchRow(m, onClick = { Play.channel(ctx, m.channel, matches.map { it.channel },game) })
                 }
             }
         }
@@ -658,6 +717,12 @@ fun ScoreHeader(live: Game, spoilerFree: Boolean, compact: Boolean = false) {
 /** Game details: channels showing it (pre-loaded), pop-ups and pin. */
 @Composable
 fun GameSheet(game: Game, onDismiss: () -> Unit) {
+    if(SidelineApp.prefs.spoilerFree.collectAsState().value) GameReport(game,onDismiss)
+    else GameCentre(game,close=onDismiss)
+}
+
+@Composable
+internal fun GameReport(game: Game, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = SidelineApp.prefs
     val followed by prefs.followedGames.collectAsState()
@@ -745,7 +810,7 @@ fun GameSheet(game: Game, onDismiss: () -> Unit) {
                         )
                         else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
                             items((matches).distinctBy { it.channel.key }, key = { it.channel.key }) { m ->
-                                MatchRow(m, onClick = { Play.channel(ctx, m.channel, matches.map { it.channel }) })
+                                MatchRow(m, onClick = { Play.channel(ctx, m.channel, matches.map { it.channel },live) })
                             }
                         }
                     }
@@ -951,7 +1016,7 @@ private fun MatchTile(game: Game, modifier: Modifier, favourite: Boolean, alerts
                     color = C.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 Spacer(Modifier.width(8.dp))
                 val status = when {
-                    game.state == "pre" && !game.scheduleException() && game.startMillis > 0 -> dayTimeOf(game.startMillis)
+                    game.state == "pre" && !game.scheduleException() && game.startMillis > 0 -> (game.startMillis-System.currentTimeMillis()).let { if(it in 1L..3600000L) "In ${(it+59999)/60000} min" else dayTimeOf(game.startMillis) }
                     hidden && game.isLive -> "Live"
                     hidden && game.isFinal -> "Final"
                     else -> game.detail
@@ -968,7 +1033,7 @@ private fun MatchTile(game: Game, modifier: Modifier, favourite: Boolean, alerts
                 }
             } else Text(game.title, color = C.Text, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x44FFFFFF)))
-            Text(game.broadcasts.distinct().take(3).joinToString("  ·  ").ifBlank { game.venue.ifBlank { "Game details" } },
+            Text(listOfNotNull(game.line.takeIf { Desk.on("lines") && it.isNotBlank() },game.broadcasts.firstOrNull()).joinToString("  ·  ").ifBlank { game.venue.ifBlank { "Game details" } },
                 color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

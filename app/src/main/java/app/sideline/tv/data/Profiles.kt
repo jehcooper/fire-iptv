@@ -25,6 +25,7 @@ object Profiles {
 
     /** Keys in the "sideline" store that belong to each person. */
     val PERSONAL_KEYS = setOf(
+        "favTeams","favLeagues","leagueOpts","favConfs","followed","pinned",
         "favSeries", "watchedSeries", "watchlist",
         "traktToken", "traktRefresh", "traktExpires", "traktUser", "traktSync", "traktSyncAll", "traktExclude",
         "wlLastTrakt", "wlLastLocal", "wlSyncedOnce", "traktAuthHost",

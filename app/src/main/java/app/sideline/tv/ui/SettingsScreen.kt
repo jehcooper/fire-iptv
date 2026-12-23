@@ -687,7 +687,7 @@ private fun AccountEditor(start: Account, isNew: Boolean, onDone: () -> Unit) {
 }
 
 @Composable
-private fun TeamPicker(leagueId: String, onDone: () -> Unit) {
+internal fun TeamPicker(leagueId: String, onDone: () -> Unit) {
     val prefs = SidelineApp.prefs
     val teamsMap by SidelineApp.scores.teams.collectAsState()
     val fav by prefs.favTeams.collectAsState()

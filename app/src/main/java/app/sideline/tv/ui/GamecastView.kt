@@ -176,7 +176,7 @@ private fun GcTop(g: Game, cast: Gamecast?, compact: Boolean, scoreboard: Boolea
 }
 
 @Composable
-private fun GcStats(
+internal fun GcStats(
     g: Game, cast: Gamecast, max: Int, header: Boolean = true,
     ranks: Pair<app.sideline.tv.sports.TeamRanks.Ranks, app.sideline.tv.sports.TeamRanks.Ranks>? = null,
 ) {
@@ -215,7 +215,7 @@ private fun GcLeaders(cast: Gamecast) {
 }
 
 @Composable
-private fun GcTimeline(g: Game, cast: Gamecast, max: Int, label: Boolean = true) {
+internal fun GcTimeline(g: Game, cast: Gamecast, max: Int, label: Boolean = true) {
     if (cast.timeline.isEmpty()) return
     val (aCol, hCol) = colors(g)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {

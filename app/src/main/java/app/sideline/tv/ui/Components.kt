@@ -64,6 +64,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.sideline.tv.SidelineApp
 import app.sideline.tv.sports.AlertKind
+import app.sideline.tv.sports.SportsDesk as Desk
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
 import app.sideline.tv.sports.Game
 import app.sideline.tv.sports.Leagues
 import app.sideline.tv.sports.ScoreAlert
@@ -365,57 +368,62 @@ private fun GridPoster(
 }
 
 /** Pop-up for followed games: slides in at the top-right, then gets out of the way. */
+internal object EventRemote {
+    var host:android.content.Context?=null
+    var show:(()->Unit)?=null
+    private var down=false
+    fun handle(ctx:android.content.Context,event:android.view.KeyEvent):Boolean {
+        if(event.keyCode!=android.view.KeyEvent.KEYCODE_MENU) return false
+        if(event.action==android.view.KeyEvent.ACTION_UP && down) {
+            down=false
+            if(ctx===host) show?.invoke()
+            return true
+        }
+        if(ctx!==host || show==null || event.action!=android.view.KeyEvent.ACTION_DOWN) return false
+        if(event.repeatCount==0) down=true
+        return down
+    }
+}
+
 @Composable
-fun ScorePopupHost(modifier: Modifier = Modifier, skipStarts: Boolean = false) {
-    var current by remember { mutableStateOf<ScoreAlert?>(null) }
-    var visible by remember { mutableStateOf(false) }
+fun ScorePopupHost(modifier: Modifier = Modifier, mode:String="menus",watching:String?=null) {
+    val ctx=androidx.compose.ui.platform.LocalContext.current
+    val view=androidx.compose.ui.platform.LocalView.current
+    var current by remember(mode,watching) { mutableStateOf<ScoreAlert?>(null) }
+    var opened by remember { mutableStateOf<ScoreAlert?>(null) }
+    var visible by remember(mode,watching) { mutableStateOf(false) }
     val spoilerFree by SidelineApp.prefs.spoilerFree.collectAsState()
-    SafeEffect(Unit) {
-        SidelineApp.scores.alerts.collect { a ->
-            if (skipStarts && (a.kind == AlertKind.STARTED || a.kind == AlertKind.STARTING_SOON)) return@collect
-            current = a
-            visible = true
-            delay(if (a.synopsis.isNotBlank()) 9000 else 7000)
-            visible = false
-            delay(400)
+    SafeEffect(mode,watching) {
+        SidelineApp.scores.alerts.filter { a ->
+            a.game.id!=watching && Desk.on(mode) && view.hasWindowFocus()
+        }.collectLatest { a ->
+            current=a
+            visible=true
+            if(Desk.on("sound")) view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+            delay((Desk.get("seconds","8").toLongOrNull() ?: 8L)*1000)
+            visible=false
         }
     }
-    Box(modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.TopEnd) {
-        AnimatedVisibility(
-            visible = visible && current != null,
-            enter = slideInHorizontally { it } + fadeIn(),
-            exit = slideOutHorizontally { it } + fadeOut(),
-        ) {
-            val a = current ?: return@AnimatedVisibility
-            val g = a.game
-            Row(
-                Modifier.clip(RoundedCornerShape(16.dp)).background(C.Bg.copy(alpha = (100 - SidelineApp.prefs.popupTransparency.collectAsState().value) / 100f))
-                    .border(2.dp, if (a.kind == AlertKind.SCORE) C.Accent else C.Faint, RoundedCornerShape(16.dp))
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(if (g.isLive) C.Live else C.Muted))
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(a.headline, color = C.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    if (g.competitors.size == 2) {
-                        g.competitors.sortedBy { it.home }.forEach { c ->
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                                AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(26.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(c.abbr.ifBlank { c.shortName }, color = C.Text, fontSize = 17.sp, modifier = Modifier.width(110.dp), maxLines = 1)
-                                Text(if (spoilerFree) "•" else c.score, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    } else {
-                        Text(g.title, color = C.Text, fontSize = 16.sp)
-                    }
-                    if (a.synopsis.isNotBlank() && !spoilerFree) {
-                        Text(a.synopsis, color = C.Text, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp).width(380.dp))
-                    }
-                    Text(g.detail, color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                }
+    androidx.compose.runtime.DisposableEffect(visible,current) {
+        if(visible) { EventRemote.host=ctx; EventRemote.show={opened=current;visible=false} }
+        onDispose { if(EventRemote.host===ctx) {EventRemote.show=null;EventRemote.host=null} }
+    }
+    opened?.let { a->
+        if(a.kind==AlertKind.CLIP) Highlights(a.game.id){opened=null} else GameSheet(a.game){opened=null}
+    }
+    val side=if(Desk.on("top")) { if(Desk.on("right")) Alignment.TopEnd else Alignment.TopStart }
+        else if(Desk.on("right")) Alignment.BottomEnd else Alignment.BottomStart
+    Box(modifier.fillMaxSize().padding(25.dp),contentAlignment=side) {
+        AnimatedVisibility(visible=visible,enter=fadeIn(),exit=fadeOut()) {
+            val a=current ?: return@AnimatedVisibility
+            val g=a.game
+            Column(Modifier.width(330.dp).clip(RoundedCornerShape(12.dp))
+                .background(Night.copy(alpha=(100-SidelineApp.prefs.popupTransparency.collectAsState().value)/100f))
+                .border(1.dp,C.Gold.copy(.6f),RoundedCornerShape(12.dp)).padding(13.dp)) {
+                ArenaText(a.headline+"   ·   "+g.detail,13,C.Gold)
+                ArenaScore(g,spoilerFree)
+                if(!spoilerFree && a.synopsis.isNotBlank()) ArenaText(a.synopsis,13,lines=2)
+                ArenaText(if(a.kind==AlertKind.CLIP) "≡  Highlights Inbox" else "≡  Game Centre",12,C.Muted)
             }
         }
     }

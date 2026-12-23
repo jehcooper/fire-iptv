@@ -27,6 +27,7 @@ data class Gamecast(
     val drive: String? = null,
     val lastPlay: String? = null,
     val baseball: Diamond? = null,
+    val lineups:List<Pair<String,List<String>>> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     data class Line(val abbr: String, val periods: List<String>, val total: String, val extra: List<String> = emptyList())
@@ -251,7 +252,15 @@ object GamecastService {
                 on("onFirst"), on("onSecond"), on("onThird"), who("batter"), who("pitcher"))
         } else null
 
-        return Gamecast(status, headers, lines, stats, leaders, events.reversed(), wp, drive, lastPlay, diamond)
+        val squads = root["rosters"].arr()?.mapNotNull { r ->
+            val group=r.obj() ?: return@mapNotNull null
+            val players=group["roster"].arr()?.mapNotNull { it.obj() }.orEmpty().sortedByDescending { it.s("starter")=="true" }
+            val names=players.mapNotNull { p -> p["athlete"].obj()?.s("displayName")?.let {
+                (if(p.s("starter")=="true") "XI  " else "") + it + "   " + p["position"].obj()?.s("abbreviation").orEmpty()
+            } }
+            group["team"].obj()?.s("displayName").orEmpty() to names
+        }.orEmpty()
+        return Gamecast(status, headers, lines, stats, leaders, events.reversed(), wp, drive, lastPlay, diamond,lineups=squads)
     }
 
     private fun prettyLabel(s: String): String = when {
