@@ -37,13 +37,15 @@ internal fun Modifier.focusLift(active: Boolean, zoom: Float): Modifier {
 internal fun Modifier.arrive(target: Any?, distance: Float = 7f, duration: Int = 175): Modifier {
     val gate = remember { MotionGate() }
     val progress = remember { Animatable(0f) }
+    val glide = glideEnabled()
     LaunchedEffect(target) {
         // Repeated directions should glide through results, never bob on every key repeat.
         if (gate.start(android.os.SystemClock.uptimeMillis(), duration)) progress.snapTo(0f)
-        progress.animateTo(1f, tween(duration, easing = LinearOutSlowInEasing))
+        progress.animateTo(1f, tween(if (glide) 230 else duration, easing = LinearOutSlowInEasing))
     }
     return graphicsLayer {
-        translationY = (1f - progress.value) * distance.dp.toPx()
+        translationY = (1f - progress.value) * distance.dp.toPx() * (if (glide) 3f else 1f)
+        if (glide) alpha = .72f + .28f * progress.value
     }
 }
 

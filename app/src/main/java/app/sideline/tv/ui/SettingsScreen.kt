@@ -413,6 +413,23 @@ fun SettingsScreen() {
 
         item {
             Column {
+                SectionTitle("Navigation motion")
+                val glide by prefs.glide.collectAsState()
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val scale = remember(context) {
+                    runCatching { android.provider.Settings.Global.getFloat(context.contentResolver,
+                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrNull()
+                }
+                Text(when {
+                    scale == 0f -> "System animations are off. Movement may appear instant."
+                    glide -> "Glide moves the gold outline and scrolls shelves earlier. Try Movies → Featured."
+                    else -> "Classic keeps the Beta 18 highlight and scrolls at the edge."
+                }, color = C.Muted, fontSize = 14.sp)
+                Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Chip("Glide", glide, { prefs.setGlide(true) })
+                    Chip("Classic", !glide, { prefs.setGlide(false) })
+                }
+                Spacer(Modifier.height(10.dp))
                 SectionTitle("Theme")
                 val cur by prefs.theme.collectAsState()
                 Text("Colour scheme for the whole app. Midnight teal is the default; Lavender is the previous look.", color = C.Muted, fontSize = 14.sp)

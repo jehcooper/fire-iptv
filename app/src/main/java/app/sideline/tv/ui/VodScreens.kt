@@ -267,7 +267,7 @@ fun ProgressCard(p: ProgressEntry, onClick: () -> Unit, modifier: Modifier = Mod
     val art = rememberTmdbArt(p.title, p.kind == "episode")
     var focused by remember { mutableStateOf(false) }
     Column(modifier.width(if (compact) 215.dp else 250.dp)) {
-        FocusCard(onClick = onClick, onMenu = { TitleOptions.show(OptTarget(progress = p)) }, scaleOnFocus = 1.04f, shape = RoundedCornerShape(10.dp),
+        FocusCard(onClick = onClick, onMenu = { TitleOptions.show(OptTarget(progress = p)) }, scaleOnFocus = 1.04f, travelling = true, shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().height(if (compact) 115.dp else 141.dp).onFocusChanged { focused = it.hasFocus }) { _ ->
             AsyncImage(model = art?.backdrop ?: p.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             art?.score?.let {
@@ -296,7 +296,7 @@ fun UpNextCard(u: app.sideline.tv.data.Trakt.UpNext, modifier: Modifier = Modifi
     var focused by remember { mutableStateOf(false) }
     Column(modifier.width(250.dp)) {
         FocusCard(onClick = { app.sideline.tv.player.Play.episode(ctx, u.episode, u.series.name, u.series.seriesId, u.series.cover) },
-            onMenu = { TitleOptions.show(OptTarget(series = u.series)) }, scaleOnFocus = 1.04f, shape = RoundedCornerShape(10.dp),
+            onMenu = { TitleOptions.show(OptTarget(series = u.series)) }, scaleOnFocus = 1.04f, travelling = true, shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().height(141.dp).onFocusChanged { focused = it.hasFocus }) { _ ->
             AsyncImage(model = u.episode.image ?: art?.backdrop ?: u.series.cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Text("UP NEXT", color = C.OnAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
@@ -559,7 +559,7 @@ private fun FeaturedMovies(movies: List<Movie>, onOpen: (Movie) -> Unit) {
                 ShelfContent {
                     Column {
                         Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
                             items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
                                 val m = i.movie ?: return@items
                                 PosterCard(i.t.title, i.t.poster ?: m.poster, onClick = { onOpen(m) },
@@ -602,7 +602,7 @@ private fun FeaturedSeries(series: List<Series>, onOpen: (Series) -> Unit) {
                 ShelfContent {
                     Column {
                         Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
                             items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
                                 val sr = i.series ?: return@items
                                 PosterCard(i.t.title, i.t.backdrop?.replace("/w1280/", "/w780/") ?: i.t.poster ?: sr.cover, onClick = { onOpen(sr) },

@@ -135,13 +135,17 @@ fun FocusCard(
     onFocus: (() -> Unit)? = null,
     onMenu: (() -> Unit)? = null,
     scaleOnFocus: Float = 1.05f,
+    travelling: Boolean = false,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val panelAlpha = LocalPanelAlpha.current
+    val moving = travelling && glideEnabled()
+    val zoom = if (moving && scaleOnFocus > 1f) 1f + (scaleOnFocus - 1f) * 1.55f else scaleOnFocus
     Box(
         modifier
-            .focusLift(focused, scaleOnFocus)
+            .trackFrame(moving && focused, zoom)
+            .focusLift(focused, zoom)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocus?.invoke()
@@ -154,7 +158,11 @@ fun FocusCard(
             }
             .clip(shape)
             .background(if (focused) C.Surface2.copy(alpha = panelAlpha) else C.Surface.copy(alpha = panelAlpha))
-            .border(if (focused) 2.dp else 0.dp, if (focused) C.Accent else Color.Transparent, shape)
+            .border(if (focused) 2.dp else 0.dp, when {
+                !focused -> Color.Transparent
+                moving -> C.Accent.copy(alpha = .4f)
+                else -> C.Accent
+            }, shape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
     ) { content(focused) }
 }
@@ -201,7 +209,7 @@ fun GameCard(
     // Compact cards size to their content (no fixed height), so nothing is ever cut off.
     val w = if (compact) 250.dp else 300.dp
     val sized = if (compact) modifier.width(w) else modifier.width(w).height(150.dp)
-    FocusCard(onClick = onClick, onMenu = onMenu, modifier = sized) { _ ->
+    FocusCard(onClick = onClick, onMenu = onMenu, modifier = sized, travelling = true) { _ ->
         Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(left, C.Surface, C.Surface, right))))
         Column((if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 8.dp else 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -331,7 +339,7 @@ private fun GridPoster(
         bring.bringIntoView()
     }
     Column(modifier.fillMaxWidth().bringIntoViewRequester(bring)) {
-        FocusCard(onClick = onClick, onFocus = onFocus, onMenu = onMenu, scaleOnFocus = 1.035f,
+        FocusCard(onClick = onClick, onFocus = onFocus, onMenu = onMenu, travelling = true, scaleOnFocus = 1.035f,
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().aspectRatio(if (landscape) 16f / 9f else 2f / 3f).onFocusChanged { focused = it.hasFocus }) { _ ->
             AsyncImage(model = still ?: hq ?: image, contentDescription = name, placeholder = ColorPainter(C.Surface2),
@@ -441,7 +449,7 @@ fun TvDialog(onDismiss: () -> Unit, dim: Boolean = true, content: @Composable ()
             // Panels over video: don't darken the picture behind (the panel sets its own see-through level).
             if (!dim) window?.setDimAmount(0f)
         }
-        content()
+        GlideSurface(Unit, false, content)
     }
 }
 

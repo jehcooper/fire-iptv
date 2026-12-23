@@ -257,7 +257,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                                         fontWeight = FontWeight.Bold, fontSize = 20.sp)
                                     Text("   ${games.size}", color = C.Muted, fontSize = 14.sp)
                                 }
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
+                                GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
                                     items(games.distinctBy { it.id }, key = { it.id }) { game ->
                                         MatchTile(game, Modifier.width(cardWidth), isMine(game), game.id in followed,
                                             spoilerFree, { openGame = game }, { prefs.toggleFollow(game.id) })
@@ -929,7 +929,7 @@ private fun MatchTile(game: Game, modifier: Modifier, favourite: Boolean, alerts
                       hidden: Boolean, open: () -> Unit, toggle: () -> Unit) {
     val edge = C.hex(game.home?.color, Color(0xFF346598))
     val shape = RoundedCornerShape(9.dp)
-    FocusCard(onClick = open, onMenu = toggle, modifier = modifier.height(138.dp),
+    FocusCard(onClick = open, onMenu = toggle, travelling = true, modifier = modifier.height(138.dp),
         shape = shape, scaleOnFocus = 1.018f) { focus ->
         androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
             drawRect(Color(0xFF070B12))

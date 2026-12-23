@@ -149,7 +149,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                 Shelf.Continue -> if (progress.isNotEmpty()) item(key = shelf.name) {
                     Column {
                         Text(shelf.label, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
                             items(progress.take(30).distinctBy { it.key }, key = { it.key }) { p ->
                                 ProgressCard(p, onClick = { Play.resume(ctx, p) }, compact = true)
                             }
@@ -159,7 +159,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                 Shelf.Trakt -> if (upNext.isNotEmpty()) item(key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
                             items((upNext.take(20)).distinctBy { "un:${it.series.accountId}:${it.episode.id}" }, key = { "un:${it.series.accountId}:${it.episode.id}" }) { u -> UpNextCard(u) }
                         }
                     }
@@ -167,7 +167,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                 Shelf.Watchlist -> if (watchItems.isNotEmpty()) item(key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
                             items((watchItems).distinctBy { (if (it is Movie) "m" else "s") + it.hashCode() }, key = { (if (it is Movie) "m" else "s") + it.hashCode() }) { x ->
                                 when (x) {
                                     is Movie -> PosterCard(x.name, x.poster, onClick = { Pages.movie(x) }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = x)) })
@@ -180,7 +180,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                 Shelf.Favourites -> if (favList.isNotEmpty()) item(key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
                             items((favList).distinctBy { it.key }, key = { it.key }) { c -> OnNowCard(c, onClick = { Play.channel(ctx, c, favList) }) }
                         }
                     }
@@ -188,7 +188,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                 Shelf.Recent -> if (recentCh.isNotEmpty()) item(key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
                             items((recentCh).distinctBy { it.key }, key = { it.key }) { c -> OnNowCard(c, favourite = c.key in favCh, onClick = { Play.channel(ctx, c, recentCh) }) }
                         }
                     }
@@ -196,7 +196,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                 Shelf.Releases -> if (latestMovies.isNotEmpty()) item(key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
                             items((latestMovies).distinctBy { it.key }, key = { it.key }) { m -> PosterCard(m.name, m.poster, onClick = { openMovie = m }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = m)) }) }
                         }
                     }
@@ -204,7 +204,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                 Shelf.Series -> if (yourSeries.isNotEmpty()) item(key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 3.dp, end = 8.dp, bottom = 4.dp)) {
                             items((yourSeries).distinctBy { "${it.accountId}:${it.seriesId}" }, key = { "${it.accountId}:${it.seriesId}" }) { s -> SeriesTile(s, onClick = { openSeries = s }) }
                         }
                     }
@@ -212,7 +212,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                 Shelf.Sports -> if (sports.isNotEmpty()) item(key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
                             items(sports, key = { it.id }) { g ->
                                 GameCard(g, g.id in followed, spoilerFree, onClick = { openGame = g }, compact = true)
                             }
@@ -249,7 +249,7 @@ fun OnNowCard(c: app.sideline.tv.data.Channel, favourite: Boolean = true, onClic
         next = items.firstOrNull { it.start >= t }
     }
     FocusCard(onClick = onClick, onMenu = { ChannelMenu.open(c, inFavourites = favourite) },
-        modifier = Modifier.width(300.dp).height(132.dp)) { _ ->
+        travelling = true, modifier = Modifier.width(300.dp).height(132.dp)) { _ ->
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(14.dp)) {
             androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 coil.compose.AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(width = 52.dp, height = 30.dp))

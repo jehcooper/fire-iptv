@@ -169,6 +169,12 @@ class Prefs(context: Context) {
     /** YouTube Data API key (for game recaps). */
     val youtubeKey: StateFlow<String> = _youtubeKey
     fun setYoutubeKey(k: String) { _youtubeKey.value = k.trim(); sp.edit().putString("youtubeKey", k.trim()).apply() }
+    private val _glide = MutableStateFlow(sp.getBoolean("glideNavigation", true))
+    val glide: StateFlow<Boolean> = _glide
+    fun setGlide(enabled: Boolean) {
+        _glide.value = enabled
+        sp.edit().putBoolean("glideNavigation", enabled).apply()
+    }
     private val _theme = MutableStateFlow(sp.getString("theme", "cinema") ?: "cinema")
     /** Colour scheme id (see ui.Themes). */
     val theme: StateFlow<String> = _theme

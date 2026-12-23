@@ -66,7 +66,7 @@ fun CategoryItem(
     val m = remember(name) { Regex("^(.*?)\\s*\\((\\d+)\\)\\s*$").find(name) }
     val label = m?.groupValues?.get(1) ?: name
     val count = m?.groupValues?.get(2)
-    FocusCard(onClick = onClick, onFocus = if (selectOnFocus) onClick else null, onMenu = onMenu, modifier = modifier.fillMaxWidth(), scaleOnFocus = 1.0f, shape = RoundedCornerShape(10.dp)) { f ->
+    FocusCard(onClick = onClick, onFocus = if (selectOnFocus) onClick else null, onMenu = onMenu, travelling = true, modifier = modifier.fillMaxWidth(), scaleOnFocus = 1.0f, shape = RoundedCornerShape(10.dp)) { f ->
         val tint by androidx.compose.animation.animateColorAsState(
             if (f) androidx.compose.ui.graphics.lerp(C.Rail, C.Accent, .14f) else C.Rail,
             animationSpec = androidx.compose.animation.core.tween(115), label = "Category focus")

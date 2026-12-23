@@ -106,6 +106,7 @@ private fun Root() {
     val loading by SidelineApp.repo.loading.collectAsState()
     val build = androidx.compose.runtime.remember { buildNumber(ctx) }
     val backdrop by Backdrop.url
+    val glide by SidelineApp.prefs.glide.collectAsState()
 
     BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
 
@@ -122,16 +123,18 @@ private fun Root() {
         Column(Modifier.fillMaxSize()) {
             CinemaHeader(tab, loading, build) { tab = it }
             if (loading) Box(Modifier.padding(horizontal = 28.dp)) { LoadingStrip() }
-            Box(Modifier.weight(1f).fillMaxWidth().arrive(tab)) {
-                when (tab) {
-                    Tab.Home -> HomeScreen(goTo = { tab = it })
-                    Tab.Search -> SearchScreen()
-                    Tab.Discover -> DiscoverScreen(goTo = { tab = it })
-                    Tab.Sports -> SportsScreen(goTo = { tab = it })
-                    Tab.Live -> LiveScreen()
-                    Tab.Movies -> MoviesScreen()
-                    Tab.Series -> SeriesScreen()
-                    Tab.Settings -> SettingsScreen()
+            Box(Modifier.weight(1f).fillMaxWidth().arrive(tab, if (glide) 21f else 7f, if (glide) 235 else 175)) {
+                GlideSurface(tab, glide && (tab == Tab.Home || tab == Tab.Movies || tab == Tab.Series || tab == Tab.Sports)) {
+                    when (tab) {
+                        Tab.Home -> HomeScreen(goTo = { tab = it })
+                        Tab.Search -> SearchScreen()
+                        Tab.Discover -> DiscoverScreen(goTo = { tab = it })
+                        Tab.Sports -> SportsScreen(goTo = { tab = it })
+                        Tab.Live -> LiveScreen()
+                        Tab.Movies -> MoviesScreen()
+                        Tab.Series -> SeriesScreen()
+                        Tab.Settings -> SettingsScreen()
+                    }
                 }
             }
             if (tab != Tab.Home) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { HintBar(tab) }
