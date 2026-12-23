@@ -79,7 +79,7 @@ sealed class Page {
     data class Person(val id: String, val name: String, val photo: String?) : Page() {
         // Preserve this particular profile while a title is open above it.
         var role = "All"
-        var order = "Featured"
+        var order = "Library first"
         var returnTo: String? = null
         var credits: Map<String,List<Discover.Title>>? = null
         var profile: TmdbApi.Profile? = null
@@ -555,6 +555,26 @@ internal fun profileStart(position: Int, count: Int) =
 internal fun featuredCredits(items: List<Discover.Title>) =
     items.sortedBy { t -> t.isTv && t.genreIds.any { it == "10767" || it == "10763" } }
 
+internal fun profileShelf(items: List<Discover.Title>, index: Discover.Index, order: String): List<Discover.Item> {
+    val sorted = when (order) {
+        "Library first", "Featured" -> featuredCredits(items)
+        "Newest" -> items.sortedByDescending { it.year }
+        "Rating" -> items.sortedByDescending { it.score }
+        else -> items
+    }
+    // Resolve once so sorting, the badge and the selected title all agree.
+    val matched = sorted.map { t ->
+        if (t.isTv) Discover.Item(t, series = index.series(t))
+        else Discover.Item(t, movie = index.movie(t))
+    }
+    return if (order == "Library first") matched.sortedByDescending { it.playable } else matched
+}
+
+internal fun profileRating(score: Double?, playable: Boolean): String {
+    val value = score?.takeIf { it > 0 && it <= 10 }?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"
+    return (if (playable) "▶  " else "") + "★ " + value
+}
+
 @Composable
 private fun PersonPage(p: Page.Person) {
     val index = rememberLibraryIndex()
@@ -574,21 +594,21 @@ private fun PersonPage(p: Page.Person) {
     val restore = remember { p.returnTo }
     val roles = credits?.keys.orEmpty().toList().ifEmpty { listOf("All") }
     if (choose) PickDialog("Filmography",roles.map {it to it},role,{role=it; p.role=it; choose=false},{choose=false})
-    if (sort) PickDialog("Sort",listOf("Featured","Popular","Newest","Rating","Library first").map {it to it},
+    if (sort) PickDialog("Sort",listOf("Library first","Featured","Popular","Newest","Rating").map {it to it},
         order,{order=it; p.order=it; sort=false},{sort=false})
     if (read) SynopsisDialog(p.name,bio) { read=false }
     val titles = remember(credits,role,order,index) {
-        val items = credits?.get(role).orEmpty()
-        when(order) {
-            "Featured" -> featuredCredits(items)
-            "Newest" -> items.sortedByDescending {it.year}
-            "Rating" -> items.sortedByDescending {it.score}
-            "Library first" -> libraryFirst(items,index)
-            else -> items
-        }
+        if (index == null) emptyList() else profileShelf(credits?.get(role).orEmpty(),index,order)
     }
-    val initial = remember { titles.indexOfFirst { it.tmdbId+it.isTv == restore } }
-    SafeEffect(Unit) { if (initial < 0) { delay(100); first.tryFocus() } }
+    val available = remember(titles) { titles.count { it.playable } }
+    val muted = remember {
+        androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+            androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(.63f) })
+    }
+    SafeEffect(Unit) { if (restore == null) { delay(100); first.tryFocus() } }
+    SafeEffect(credits,index) {
+        if (restore != null && credits != null && index != null && titles.isEmpty()) first.tryFocus()
+    }
     val light = remember(credits) { featuredCredits(credits?.get("All").orEmpty()).firstOrNull { it.backdrop != null }?.backdrop }
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         // Only use the film still as a wash. The actual portrait is fitted
@@ -620,13 +640,14 @@ private fun PersonPage(p: Page.Person) {
             }
             Row(Modifier.fillMaxWidth().height(44.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 Text("Filmography",Modifier.weight(1f),color=C.Text,fontSize=20.sp,fontWeight=FontWeight.Bold)
+                if (titles.isNotEmpty()) Text("▶  $available in library", color=Color(0xff79e5bd), fontSize=13.sp)
                 DetailAction("$role  ▾",false,{choose=true},compact=true)
                 DetailAction("$order  ▾",false,{sort=true},compact=true)
             }
-            if(titles.isEmpty()) Text(if(credits==null) "Loading…" else "No credits available",color=C.Muted)
+            if(titles.isEmpty()) Text(if(credits==null || index==null) "Loading…" else "No credits available",color=C.Muted)
             else key(role,order) {
                 val target = remember { FocusRequester() }
-                val start = remember { if (p.returnTo != null) initial.coerceIn(0,titles.lastIndex) else 0 }
+                val start = remember { titles.indexOfFirst { it.t.tmdbId+it.t.isTv == p.returnTo }.coerceAtLeast(0) }
                 var active by remember { mutableStateOf(start) }
                 SafeEffect(Unit) {
                     if (p.returnTo != null) {
@@ -639,25 +660,30 @@ private fun PersonPage(p: Page.Person) {
                     val w = (maxWidth - 78.dp) / 6
                     val h = maxHeight - 18.dp
                     GlideRow(Arrangement.spacedBy(12.dp),PaddingValues(9.dp),initialIndex=profileStart(start,titles.size)) {
-                        itemsIndexed(titles,key={_,t->t.tmdbId+t.isTv}) { n,t ->
-                            val movie=if(!t.isTv) index?.movie(t) else null
-                            val series=if(t.isTv) index?.series(t) else null
+                        itemsIndexed(titles,key={_,item->item.t.tmdbId+item.t.isTv}) { n,item ->
+                            val (t,movie,series) = item
                             FocusCard(onClick={p.returnTo=t.tmdbId+t.isTv; Pages.open(Page.Title(t,movie,series))},
                                 onMenu={TitleOptions.show(OptTarget(movie=movie,series=series,tmdb=t))},
                                 modifier=Modifier.size(w,h).then(if(n==start) Modifier.focusRequester(target) else Modifier),
                                 onFocus={active=n}, travelling=true,scaleOnFocus=1.03f,shape=RoundedCornerShape(8.dp)) {
-                                if(t.poster!=null) AsyncImage(t.poster,t.title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                                if(t.poster!=null) AsyncImage(t.poster,t.title,Modifier.fillMaxSize(),
+                                    contentScale=ContentScale.Crop, colorFilter=if(item.playable) null else muted,
+                                    alpha=if(item.playable) 1f else .87f)
                                 else Text(t.title,Modifier.align(Alignment.Center).padding(8.dp),color=C.Text,fontSize=14.sp)
-                                if(movie!=null || series!=null) Text("✓ In library",Modifier.align(Alignment.BottomStart).padding(6.dp)
-                                    .background(Color.Black.copy(.88f),RoundedCornerShape(5.dp)).padding(5.dp),fontSize=11.sp,color=C.Text)
+                                Text(profileRating(t.score,item.playable),
+                                    Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                                        .background(if(item.playable) Color(0xff006449) else Color(0xec16191f),RoundedCornerShape(5.dp))
+                                        .padding(horizontal=7.dp,vertical=3.dp),
+                                    fontSize=13.sp,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1)
                             }
                         }
                     }
                 }
-                val current = titles[active.coerceIn(0,titles.lastIndex)]
+                val credit = titles[active.coerceIn(0,titles.lastIndex)]
+                val current = credit.t
                 Row(Modifier.fillMaxWidth().height(25.dp).padding(horizontal=9.dp),verticalAlignment=Alignment.CenterVertically) {
                     Text(listOfNotNull(current.title,current.year.takeIf {it.isNotBlank()},if(current.isTv) "Series" else "Movie",
-                        current.score?.let {"★ %.1f".format(it)}).joinToString("   ·   "),Modifier.weight(1f),
+                        if (credit.playable) "In library" else "Outside library").joinToString("   ·   "),Modifier.weight(1f),
                         color=C.Text,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                     Text("  ${active+1} / ${titles.size}",fontSize=13.sp,color=C.Gold)
                 }
