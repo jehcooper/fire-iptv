@@ -22,7 +22,7 @@ data class Palette(
 
 /** Themes you can pick in Settings → Theme. Cinema Gold is the default. */
 object Themes {
-    val all = listOf(
+    val all = listOf<Palette>(
         Palette("cinema", "Cinema Gold", 0xFF050608, 0xFF17191C, 0xFF2A2C30, 0xFF090A0B, 0xFFFFD878, 0xFF161006,
             text = 0xFFFFFCF6, muted = 0xFFC8CBD1, faint = 0xFFA6AAB1, gold = 0xFFFFD878, geometric = false),
         Palette("teal", "Midnight teal", 0xFF121519, 0xFF1C2027, 0xFF282D36, 0xFF161920, 0xFF31B9D9, 0xFF071418),
@@ -100,9 +100,7 @@ private fun family(regular: Int, medium: Int, bold: Int) = FontFamily(
 class FontChoice(val id: String, val name: String, val note: String, val family: FontFamily, val scale: Float)
 
 object Fonts {
-    val all = listOf(
-        Palette("cinema", "Cinema Gold", 0xFF050608, 0xFF17191C, 0xFF2A2C30, 0xFF090A0B, 0xFFFFD878, 0xFF161006,
-            text = 0xFFFFFCF6, muted = 0xFFC8CBD1, faint = 0xFFA6AAB1, gold = 0xFFFFD878, geometric = false),
+    val all = listOf<FontChoice>(
         FontChoice("grotesk", "Space Grotesk", "Geometric · default", Grotesk, 1.0f),
         FontChoice("inter", "Inter", "Clean and neutral", Inter, 1.0f),
         FontChoice("montserrat", "Montserrat", "Wide and bold", family(R.font.montserrat_regular, R.font.montserrat_medium, R.font.montserrat_bold), 0.93f),
