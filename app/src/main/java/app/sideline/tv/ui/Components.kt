@@ -144,7 +144,7 @@ fun FocusCard(
     val zoom = if (moving && scaleOnFocus > 1f) 1f + (scaleOnFocus - 1f) * 1.55f else scaleOnFocus
     Box(
         modifier
-            .trackFrame(moving && focused, zoom)
+            .trackFrame(moving && focused, zoom, shape)
             .focusLift(focused, zoom)
             .onFocusChanged {
                 focused = it.isFocused
@@ -347,17 +347,19 @@ private fun GridPoster(
             AsyncImage(model = still ?: hq ?: image, contentDescription = name, placeholder = ColorPainter(C.Surface2),
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             // Rating in the bottom-right corner of the poster.
-            if (badge != null) Text(badge, color = if (badgeColor == C.Live) Color.White else C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            if (badge != null) Text(badge, color = if (badgeColor == C.Live) Color.White else C.Text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                    .background(if (badgeColor == C.Live) C.Live else Color(0xCC0B0D10), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp))
+                    .background(if (badgeColor == C.Live) C.Live else Color(0xE00B0D10), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 5.dp, vertical = 2.dp))
         }
-        // Full title (wraps, never cut short), accent-coloured while selected; then year · genre.
-        Text(name, color = if (focused) C.Accent else C.Text, fontSize = 14.sp, lineHeight = 1.3.em,
-            fontWeight = FontWeight.SemiBold,
+        // LazyRow measures only visible tiles. Reserve identical caption space even
+        // for one-word titles and missing or late metadata.
+        Text(name, color = if (focused) C.Accent else C.Text, fontSize = 14.sp, lineHeight = 1.23.em, minLines = 2, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp))
         val meta = metaOverride ?: listOfNotNull(year, genres.firstOrNull()).joinToString(" · ")
-        if (meta.isNotBlank()) Text(meta, color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, start = 2.dp, end = 2.dp))
+        Text(meta.ifBlank { " " }, color = C.Faint, fontSize = 12.sp, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 2.dp, end = 2.dp))
     }
 }
 

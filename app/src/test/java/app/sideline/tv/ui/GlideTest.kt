@@ -64,4 +64,22 @@ class GlideTest {
         assertEquals(mid, frame.flight!!.start)
         assertEquals(0f, frame.flight!!.progress.value, .001f)
     }
+
+    @Test fun shapeTransitionsStartAtLastVisibleCorner() {
+        val frame = GlideFrame()
+        val action = Rect(0f, 0f, 120f, 34f)
+        val face = Rect(0f, 80f, 96f, 176f)
+        val poster = Rect(0f, 300f, 150f, 525f)
+        frame.move(Any(), action, 17f)
+        frame.painted = action
+        frame.paintedRadius = 17f
+        frame.move(Any(), face, 48f)
+        val toFace = frame.flight!!
+        assertEquals(17f, toFace.radiusAt(0f), .001f)
+        assertEquals(48f, toFace.radiusAt(1f), .001f)
+        frame.paintedRadius = toFace.radiusAt(.5f)
+        frame.move(Any(), poster, 10f)
+        assertEquals(32.5f, frame.flight!!.radiusAt(0f), .001f)
+        assertEquals(10f, frame.flight!!.radiusAt(1f), .001f)
+    }
 }

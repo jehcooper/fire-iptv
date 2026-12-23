@@ -280,7 +280,7 @@ fun ProgressCard(p: ProgressEntry, onClick: () -> Unit, modifier: Modifier = Mod
             }
         }
         Text(MovieInfoService.cleanTitle(p.title).first, color = if (focused) C.Accent else C.Text, fontSize = 15.sp,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.SemiBold, minLines = if (compact) 1 else 2, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = if (compact) 3.dp else 8.dp, start = 2.dp))
         val left = "${fmtLeft((p.duration - p.position).coerceAtLeast(0))} left"
         Text(listOf(p.subtitle.takeIf { it.isNotBlank() }, left).filterNotNull().joinToString(" · ") + if (focused) "  ·  ≡ options" else "",
@@ -303,7 +303,7 @@ fun UpNextCard(u: app.sideline.tv.data.Trakt.UpNext, modifier: Modifier = Modifi
                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(C.Accent, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
         }
         Text(MovieInfoService.cleanTitle(u.series.name).first, color = if (focused) C.Accent else C.Text, fontSize = 15.sp,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp, start = 2.dp))
         Text(u.label + if (focused) "  ·  ≡ options" else "", color = C.Faint, fontSize = 12.sp, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
@@ -559,7 +559,7 @@ private fun FeaturedMovies(movies: List<Movie>, onOpen: (Movie) -> Unit) {
                 ShelfContent {
                     Column {
                         Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                        GlideRow(featured = true, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
+                        GlideRow(featured = true, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 4.dp)) {
                             items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
                                 val m = i.movie ?: return@items
                                 PosterCard(i.t.title, i.t.poster ?: m.poster, onClick = { onOpen(m) },
@@ -602,7 +602,7 @@ private fun FeaturedSeries(series: List<Series>, onOpen: (Series) -> Unit) {
                 ShelfContent {
                     Column {
                         Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                        GlideRow(featured = true, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
+                        GlideRow(featured = true, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 4.dp)) {
                             items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
                                 val sr = i.series ?: return@items
                                 PosterCard(i.t.title, i.t.backdrop?.replace("/w1280/", "/w780/") ?: i.t.poster ?: sr.cover, onClick = { onOpen(sr) },

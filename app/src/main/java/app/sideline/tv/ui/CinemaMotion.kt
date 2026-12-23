@@ -74,7 +74,7 @@ internal fun FeaturedShelves(content: LazyListScope.() -> Unit) {
         }
     }
     CompositionLocalProvider(LocalBringIntoViewSpec provides policy) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp),
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp),
             contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 180.dp)) {
             content()
         }

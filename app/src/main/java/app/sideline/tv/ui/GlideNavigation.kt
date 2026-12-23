@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
@@ -75,16 +77,27 @@ internal fun GlideRow(horizontalArrangement: Arrangement.Horizontal, contentPadd
     val state = rememberLazyListState()
     val enabled = glideEnabled()
     val geometry = remember(state, featured, enabled) { if (enabled) RowGeometry(state, featured) else null }
+    val background = C.Bg
+    val edge = if (!featured || LocalLayoutDirection.current != LayoutDirection.Ltr) Modifier else Modifier.drawWithCache {
+        val fade = Brush.horizontalGradient(listOf(background.copy(alpha = 0f), background.copy(alpha = .88f)),
+            startX = size.width - 26.dp.toPx(), endX = size.width)
+        onDrawWithContent {
+            drawContent()
+            if (state.canScrollForward) drawRect(fade)
+        }
+    }
     CompositionLocalProvider(LocalBringIntoViewSpec provides if (enabled) RowAnchor else normal,
         LocalRow provides geometry) {
-        TvRow(modifier = Modifier.onGloballyPositioned { geometry?.coords = it },
+        TvRow(modifier = edge.onGloballyPositioned { geometry?.coords = it },
             horizontalArrangement = horizontalArrangement, contentPadding = contentPadding, state = state, content = content)
     }
 }
 
 // Progress and destination belong to the same flight from the very first draw.
 // A new target can never inherit the previous animation's completed progress.
-internal class GlideFlight(val owner: Any, val start: Rect, end: Rect) {
+internal class GlideFlight(val owner: Any, val start: Rect, end: Rect,
+                           val startRadius: Float = 0f, val endRadius: Float = 0f) {
+    fun radiusAt(fraction: Float) = startRadius + (endRadius - startRadius) * fraction
     var target by mutableStateOf(end)
     val progress = Animatable(if (start == end) 1f else 0f)
 }
@@ -94,13 +107,16 @@ internal class GlideFrame {
     var leaving by mutableStateOf<Any?>(null)
     var painted = Rect.Zero
 
-    fun move(token: Any, bounds: Rect) {
+    var paintedRadius = 0f
+
+    fun move(token: Any, bounds: Rect, radius: Float = 0f) {
         leaving = null
         val active = flight
         if (active != null && active.owner === token) {
             active.target = bounds
         } else {
-            flight = GlideFlight(token, if (painted == Rect.Zero) bounds else painted, bounds)
+            flight = GlideFlight(token, if (painted == Rect.Zero) bounds else painted, bounds,
+                if (painted == Rect.Zero) radius else paintedRadius, radius)
         }
     }
 
@@ -149,9 +165,10 @@ private fun FrameOverlay(frame: GlideFrame) {
         val rect = lerp(current.start, current.target, current.progress.value)
         frame.painted = rect
         val top = rect.topLeft - origin
-        val corners = CornerRadius(10.dp.toPx())
-        drawRoundRect(colour.copy(alpha = .16f), top, rect.size, corners, style = Stroke(6.dp.toPx()))
-        drawRoundRect(colour, top, rect.size, corners, style = Stroke(2.2.dp.toPx()))
+        frame.paintedRadius = current.radiusAt(current.progress.value)
+        val corners = CornerRadius(frame.paintedRadius)
+        drawRoundRect(colour.copy(alpha = .16f), top, rect.size, corners, style = Stroke(4.dp.toPx()))
+        drawRoundRect(colour, top, rect.size, corners, style = Stroke(1.8.dp.toPx()))
     }
 }
 
@@ -159,11 +176,12 @@ private fun FrameOverlay(frame: GlideFrame) {
 internal fun glideEnabled() = LocalFrame.current != null
 
 @Composable
-internal fun Modifier.trackFrame(focused: Boolean, zoom: Float): Modifier {
+internal fun Modifier.trackFrame(focused: Boolean, zoom: Float, shape: androidx.compose.ui.graphics.Shape): Modifier {
     val frame = LocalFrame.current ?: return this
     if (!focused) return this
     val row = LocalRow.current
     val predict = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val token = remember(frame) { Any() }
     // Reconcile with the measured position after scrolling, including short rows,
     // interrupted scrolls, and devices that skip system animations.
@@ -190,6 +208,9 @@ internal fun Modifier.trackFrame(focused: Boolean, zoom: Float): Modifier {
         val y = coords.size.height * zoom / 2f
         val travel = if (predict && row != null) row.travel(coords) else 0f
         val settled = centre.x - travel
-        frame.move(token, Rect(settled - x, centre.y - y, settled + x, centre.y + y))
+        val bounds = Rect(settled - x, centre.y - y, settled + x, centre.y + y)
+        val radius = (shape as? androidx.compose.foundation.shape.CornerBasedShape)
+            ?.topStart?.toPx(bounds.size, density) ?: 0f
+        frame.move(token, bounds, radius)
     }
 }

@@ -63,7 +63,9 @@ import app.sideline.tv.player.TrailerActivity
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.withContext
 
@@ -87,13 +89,16 @@ object Pages {
 @Composable
 fun PagesHost() {
     val top = Pages.stack.lastOrNull() ?: return
+    val glide by SidelineApp.prefs.glide.collectAsState()
     TvDialog({ Pages.back() }) {
         key(Pages.stack.size, top) {
             Box(Modifier.fillMaxSize().background(C.Bg).arrive(top, 10f, 190)) {
-                when (top) {
-                    is Page.Title -> TitlePage(top)
-                    is Page.Person -> PersonPage(top)
-                    is Page.Browse -> BrowsePage(top)
+                GlideSurface(top, glide) {
+                    when (top) {
+                        is Page.Title -> TitlePage(top)
+                        is Page.Person -> PersonPage(top)
+                        is Page.Browse -> BrowsePage(top)
+                    }
                 }
             }
         }
@@ -136,7 +141,7 @@ fun libraryFirst(list: List<Discover.Title>, index: Discover.Index?): List<Disco
 // Title page
 // ------------------------------------------------------------------------------------------------
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun TitlePage(page: Page.Title) {
     val ctx = LocalContext.current
@@ -205,24 +210,36 @@ private fun TitlePage(page: Page.Title) {
     var traktHint by remember { mutableStateOf("") }
     val first = remember { FocusRequester() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val scope = app.sideline.tv.ui.rememberSafeScope()
+    var initialFocus by remember { mutableStateOf(true) }
+    var actionsFocused by remember { mutableStateOf(false) }
+    var fullPlot by remember { mutableStateOf<String?>(null) }
+    // The buttons may already be on screen while the poster is off screen.
+    // Wait for default focus relocation, then align the complete header.
+    SafeEffect(actionsFocused) {
+        if (actionsFocused) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)
+                listState.animateScrollToItem(0, 0)
+        }
+    }
+    fullPlot?.let { plot -> SynopsisDialog(title, plot) { fullPlot = null } }
 
     Box(Modifier.fillMaxSize()) {
         if (backdrop != null) {
             AsyncImage(model = backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.Bg.copy(alpha = 0.96f), 0.55f to C.Bg.copy(alpha = 0.7f), 1f to C.Bg.copy(alpha = 0.15f))))
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.Bg.copy(alpha = 0.96f), 0.60f to C.Bg.copy(alpha = 0.83f), 1f to C.Bg.copy(alpha = 0.15f))))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to C.Bg.copy(alpha = 0.3f), 1f to C.Bg)))
         }
         LazyColumn(
             Modifier.fillMaxSize(), state = listState,
-            contentPadding = PaddingValues(start = 64.dp, end = 48.dp, top = 40.dp, bottom = 80.dp),
+            contentPadding = PaddingValues(start = 64.dp, end = 48.dp, top = 26.dp, bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             // ---- Header ----
             item(key = "head") {
                 Row {
-                    Column(Modifier.width(620.dp)) {
-                        Text(title, color = C.Text, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, lineHeight = 1.2.em)
+                    Column(Modifier.weight(1f).padding(end = 24.dp)) {
+                        Text(title, color = C.Text, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 1.15.em)
                         val meta = listOfNotNull(
                             d?.genres?.take(3)?.joinToString(", ") { it.second }?.takeIf { it.isNotBlank() },
                             (d?.year ?: page.t?.year)?.takeIf { it.isNotBlank() },
@@ -248,18 +265,20 @@ private fun TitlePage(page: Page.Title) {
                             }
                         }
                         d?.tagline?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, color = C.Muted, fontSize = 15.sp, fontStyle = FontStyle.Italic, modifier = Modifier.padding(top = 8.dp))
+                            Text(it, color = C.Muted, fontSize = 15.sp, fontStyle = FontStyle.Italic, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                         }
                         val overview = d?.overview?.takeIf { it.isNotBlank() } ?: page.t?.overview?.takeIf { it.isNotBlank() } ?: libSeries?.plot
+                        var clipped by remember(overview) { mutableStateOf(false) }
                         when {
-                            overview != null -> Text(overview, color = C.Text, fontSize = 16.sp, lineHeight = 1.45.em, maxLines = 5,
+                            overview != null -> Text(overview, color = C.Text, fontSize = 16.sp, lineHeight = 1.35.em, maxLines = 4,
+                                onTextLayout = { clipped = it.hasVisualOverflow },
                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
                             tmdbId == null && !lookedUp && app.sideline.tv.data.Tmdb.configured ->
                                 Text("Looking up details…", color = C.Muted, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
                             !app.sideline.tv.data.Tmdb.configured ->
                                 Text("Add a TMDB key in Settings for descriptions, cast, trailers and more.", color = C.Muted, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
                         }
-                        d?.crew?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
+                        d?.crew?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp)) }
                         if (libMovie == null && libSeries == null) {
                             Text("Not in your IPTV library — you can still watch the trailer and explore.", color = C.Gold, fontSize = 14.sp,
                                 modifier = Modifier.padding(top = 10.dp))
@@ -275,39 +294,45 @@ private fun TitlePage(page: Page.Title) {
                             id != null -> "trakt"
                             else -> "back"
                         }
-                        SafeEffect(firstKind) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
+                        SafeEffect(firstKind) {
+                            if (initialFocus) {
+                                if (firstKind == "back") delay(200)
+                                androidx.compose.runtime.withFrameNanos { }
+                                if (first.tryFocus() && firstKind != "back") initialFocus = false
+                            }
+                        }
                         fun fm(kind: String) = if (kind == firstKind) Modifier.focusRequester(first) else Modifier
                         androidx.compose.foundation.layout.FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                             // Coming back up to the buttons scrolls right to the top, so the title, year and runtime show again.
                             modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp)
-                                .androidx_onFocusTop { scope.launch { listState.animateScrollToItem(0) } },
+                                .onFocusChanged { actionsFocused = it.hasFocus }.focusGroup(),
                         ) {
                             if (libMovie != null) {
                                 val resumeAt = Play.resumePosition(ctx, Play.movieKey(libMovie))
                                 if (resumeAt > 60_000) {
-                                    Chip("▶  Resume ${fmtTime(resumeAt)}", true, onClick = { Play.movie(ctx, libMovie) }, modifier = fm("play"))
-                                    Chip("⟲  Start over", false, onClick = { Play.movie(ctx, libMovie, fromStart = true) })
-                                } else Chip("▶  Play", true, onClick = { Play.movie(ctx, libMovie, fromStart = true) }, modifier = fm("play"))
+                                    DetailAction("▶  Resume ${fmtTime(resumeAt)}", true, onClick = { Play.movie(ctx, libMovie) }, modifier = fm("play"))
+                                    DetailAction("⟲  Start over", false, onClick = { Play.movie(ctx, libMovie, fromStart = true) })
+                                } else DetailAction("▶  Play", true, onClick = { Play.movie(ctx, libMovie, fromStart = true) }, modifier = fm("play"))
                             }
                             if (libSeries != null && nextEp != null) {
                                 val e = nextEp
                                 val resumeAt = Play.resumePosition(ctx, Play.episodeKey(e))
-                                Chip((if (resumeAt > 60_000) "▶  Resume" else "▶  Play") + " S${e.season} E${e.number}", true,
+                                DetailAction((if (resumeAt > 60_000) "▶  Resume" else "▶  Play") + " S${e.season} E${e.number}", true,
                                     onClick = { Play.episode(ctx, e, libSeries.name, libSeries.seriesId, libSeries.cover) }, modifier = fm("play"))
                             }
                             if (trailers.isNotEmpty()) {
-                                Chip("▶  Trailer", false, onClick = { TrailerActivity.start(ctx, trailers.map { it.key }, trailers.map { it.name }, title) },
+                                DetailAction("▶  Trailer", false, onClick = { TrailerActivity.start(ctx, trailers.map { it.key }, trailers.map { it.name }, title) },
                                     modifier = fm("trailer"))
                             }
                             val wKey = libMovie?.let { "vod:${it.key}" } ?: libSeries?.let { "series:${it.accountId}:${it.seriesId}" }
                             if (wKey != null) {
                                 val inList = wKey in prefs.watchlist.collectAsState().value
-                                Chip(if (inList) "✓ On watchlist" else "+ Watchlist", inList, onClick = { prefs.toggleWatchlist(wKey) })
+                                DetailAction(if (inList) "✓ On watchlist" else "+ Watchlist", inList, onClick = { prefs.toggleWatchlist(wKey) })
                             }
                             if (id != null) {
                                 val synced = if (syncAll) Trakt.syncKey(isTv, id) !in syncExclude else Trakt.syncKey(isTv, id) in syncSet
-                                Chip(if (traktToken.isBlank()) "Trakt: not connected" else if (synced) "✓ Syncing to Trakt" else "Sync to Trakt", synced,
+                                DetailAction(if (traktToken.isBlank()) "Connect Trakt" else if (synced) "✓ Trakt" else "Trakt off", false, compact = true,
                                     onClick = {
                                         if (traktToken.isBlank()) traktHint = "Connect Trakt in Settings → Trakt first."
                                         else {
@@ -317,10 +342,10 @@ private fun TitlePage(page: Page.Title) {
                                     }, modifier = fm("trakt"))
                                 if (synced && traktToken.isNotBlank()) {
                                     val r = ratings[Trakt.syncKey(isTv, id)]
-                                    Chip(if (r != null) "♥ Your rating $r/10" else "♡ Rate", r != null, onClick = { rating = true })
+                                    DetailAction(if (r != null) "♥ $r/10" else "♡ Rate", r != null, onClick = { rating = true })
                                     if (!isTv) {
                                         val w = id in traktMovies
-                                        Chip(if (w) "✓ Watched" else "Mark watched", w, onClick = { Trakt.markWatched(false, id, watched = !w) })
+                                        DetailAction(if (w) "✓ Watched" else "Mark watched", w, onClick = { Trakt.markWatched(false, id, watched = !w) })
                                     }
                                 }
                             }
@@ -328,13 +353,13 @@ private fun TitlePage(page: Page.Title) {
                                 val favs by prefs.favSeries.collectAsState()
                                 val fk = "${libSeries.accountId}:${libSeries.seriesId}"
                                 val fav = fk in favs
-                                Chip(if (fav) "★ Favourite" else "☆ Favourite", fav, onClick = { prefs.toggleFavSeries(fk) })
+                                DetailAction(if (fav) "★ Favourite" else "☆ Favourite", fav, onClick = { prefs.toggleFavSeries(fk) })
                             }
-                            if (firstKind == "back") Chip("Back", false, onClick = { Pages.back() }, modifier = fm("back"))
+                            if (clipped && overview != null) DetailAction("Read more", false, { fullPlot = overview })
+                            if (firstKind == "back") DetailAction("Back", false, onClick = { Pages.back() }, modifier = fm("back"))
                         }
                         if (traktHint.isNotBlank()) Text(traktHint, color = C.Gold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                     }
-                    Spacer(Modifier.weight(1f))
                     if (poster != null) AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop,
                         modifier = Modifier.size(width = 190.dp, height = 285.dp).clip(RoundedCornerShape(14.dp)))
                 }
@@ -343,10 +368,10 @@ private fun TitlePage(page: Page.Title) {
             // ---- Seasons & episodes (TMDB names, pictures and descriptions; ▶ where your provider has it) ----
             if (isTv && seasonNums.isNotEmpty()) {
                 item(key = "seasons") {
-                    TvRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    GlideRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                         items(seasonNums) { n ->
                             val name = d?.seasons?.firstOrNull { it.number == n }?.name?.takeIf { it.isNotBlank() } ?: if (n == 0) "Specials" else "Season $n"
-                            Chip(name, n == season, onClick = { season = n }, compact = true)
+                            DetailAction(name, n == season, onClick = { season = n }, compact = true)
                         }
                     }
                 }
@@ -364,23 +389,44 @@ private fun TitlePage(page: Page.Title) {
             // ---- Cast ----
             val cast = d?.cast.orEmpty()
             if (cast.isNotEmpty()) item(key = "cast") {
-                Column {
-                    Text("Cast", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                    TvRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                        items((cast).distinctBy { it.id + it.role }, key = { it.id + it.role }) { p ->
-                            // Every cast card is the same size: two lines for the name, one for the character.
-                            FocusCard(onClick = { Pages.open(Page.Person(p.id, p.name, p.photo)) },
-                                modifier = Modifier.width(124.dp).height(182.dp).focusProperties { up = first.orDefault() },
-                                shape = RoundedCornerShape(14.dp)) { _ ->
-                                Column(Modifier.fillMaxSize().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AsyncImage(model = p.photo, contentDescription = null, contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(84.dp).clip(CircleShape).background(C.Surface2))
-                                    Text(p.name, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, minLines = 2,
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                                    Text(p.role.ifBlank { " " }, color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                val castArea = remember { BringIntoViewRequester() }
+                var inCast by remember { mutableStateOf(false) }
+                var credit by remember { mutableStateOf("") }
+                // Reveal names and roles once when the row gains focus.
+                SafeEffect(inCast) {
+                    if (inCast) {
+                        androidx.compose.runtime.withFrameNanos { }
+                        castArea.bringIntoView()
+                    }
+                }
+                Column(Modifier.fillMaxWidth().bringIntoViewRequester(castArea)
+                    .onFocusChanged { inCast = it.hasFocus }.focusGroup()) {
+                    Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Cast", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        if (inCast) Text(credit, color = C.Muted, fontSize = 14.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp))
+                    }
+                    GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(8.dp)) {
+                        items(cast.distinctBy { it.id + it.role }, key = { it.id + it.role }) { p ->
+                            var active by remember { mutableStateOf(false) }
+                            Column(Modifier.width(140.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                FocusCard(onClick = { Pages.open(Page.Person(p.id, p.name, p.photo)) },
+                                    modifier = Modifier.size(96.dp).onFocusChanged { active = it.hasFocus }
+                                        .focusProperties { if (!isTv) up = first.orDefault() },
+                                    onFocus = { credit = listOf(p.name, p.role).filter { it.isNotBlank() }.joinToString("   ·   ") },
+                                    shape = CircleShape, travelling = true, scaleOnFocus = 1.04f) {
+                                    if (p.photo.isNullOrBlank()) Text(p.name.take(1), color = C.Gold,
+                                        fontSize = 30.sp, modifier = Modifier.align(Alignment.Center))
+                                    else AsyncImage(model = p.photo, contentDescription = p.name, contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize())
                                 }
+                                Text(p.name, color = if (active) C.Gold else C.Text, fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 2, minLines = 2, lineHeight = 17.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                                Text(p.role.ifBlank { " " }, color = C.Muted, fontSize = 13.sp, lineHeight = 16.sp,
+                                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
                             }
                         }
                     }
@@ -395,7 +441,7 @@ private fun TitlePage(page: Page.Title) {
                         val have = parts.count { t -> index?.movie(t) != null }
                         Text(cname, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         Text("${parts.size} films in release order · $have in your library", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                             items((parts).distinctBy { "c" + it.tmdbId }, key = { "c" + it.tmdbId }) { t -> TitlePoster(t, index) }
                         }
                     }
@@ -407,10 +453,10 @@ private fun TitlePage(page: Page.Title) {
             if (more.isNotEmpty()) item(key = "more") {
                 Column {
                     Text("More like this", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                    TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                    GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                         // ▲ from here goes straight up to the buttons (and the page scrolls to the top).
                         items((libraryFirst(more, index)).distinctBy { it.tmdbId }, key = { it.tmdbId }) { t ->
-                            TitlePoster(t, index, modifier = if (cast.isEmpty()) Modifier.focusProperties { up = first.orDefault() } else Modifier)
+                            TitlePoster(t, index, modifier = if (!isTv && cast.isEmpty() && d?.collection == null) Modifier.focusProperties { up = first.orDefault() } else Modifier)
                         }
                     }
                 }
@@ -428,7 +474,7 @@ private fun EpisodeRow(season: Int, n: Int, info: TmdbApi.Ep?, pe: Episode?, s: 
     val playable = pe != null && s != null
     FocusCard(
         onClick = { if (playable) Play.episode(ctx, pe!!, s!!.name, s.seriesId, s.cover) },
-        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), scaleOnFocus = 1.015f,
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), travelling = true, scaleOnFocus = 1.01f,
     ) { focused ->
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box {
@@ -534,11 +580,6 @@ private fun GridPage(title: String, subtitle: String, photo: String?, list: List
     }
 }
 
-/** Calls [onFocus] whenever focus moves into this element (or its children). */
-private fun Modifier.androidx_onFocusTop(onFocus: () -> Unit): Modifier =
-    this.onFocusChanged { if (it.hasFocus) onFocus() }
-
-/** "IMDb 8.4" style score badge. */
 @Composable
 private fun ScorePill(source: String, value: String, bg: Color, fg: Color) {
     Row(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x33FFFFFF)), verticalAlignment = Alignment.CenterVertically) {
