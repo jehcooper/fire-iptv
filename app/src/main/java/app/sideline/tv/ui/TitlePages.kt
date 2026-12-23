@@ -501,13 +501,28 @@ private fun TitlePage(page: Page.Title) {
             val more = if(!tabs || section=="More Like This") d?.more.orEmpty() else emptyList()
             if(tabs && section=="More Like This" && more.isEmpty()) item { Text("No recommendations available",color=C.Muted) }
             if (more.isNotEmpty()) homeShelf(key = "more") {
+                val library = index
+                val matches = remember(more,library) {
+                    if (library == null) emptyList() else profileShelf(more.distinctBy { it.tmdbId to it.isTv },library,"Library first")
+                }
+                var active by remember(matches) { mutableStateOf(0) }
                 Column {
-                    Text("More Like This", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                    GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                        // ▲ from here goes straight up to the buttons (and the page scrolls to the top).
-                        items((libraryFirst(more, index)).distinctBy { it.tmdbId }, key = { it.tmdbId }) { t ->
-                            TitlePoster(t, index, modifier = if (!isTv && cast.isEmpty() && d?.collection == null) Modifier.focusProperties { up = first.orDefault() } else Modifier)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("More Like This",color=C.Text,fontSize=19.sp,fontWeight=FontWeight.Bold)
+                        if (library != null) Text("    ▶  ${matches.count { it.playable }} in library",color=Color(0xff79e5bd),fontSize=13.sp)
+                    }
+                    if (library == null) Text("Checking library…",color=C.Muted)
+                    GlideRow(horizontalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(9.dp)) {
+                        itemsIndexed(matches,key={_,item->item.t.tmdbId+item.t.isTv}) { n,item ->
+                            val navigation = if (!isTv && cast.isEmpty() && d?.collection == null && info?.tags.isNullOrEmpty())
+                                Modifier.focusProperties { up = first.orDefault() } else Modifier
+                            LibraryPoster(item,Modifier.size(140.dp,210.dp).then(navigation),onFocus={active=n})
                         }
+                    }
+                    matches.getOrNull(active)?.let { entry ->
+                        Text(listOf(entry.t.title,entry.t.year,if(entry.playable) "In library" else "Outside library")
+                            .filter {it.isNotBlank()}.joinToString("   ·   "),Modifier.height(25.dp).padding(start=9.dp),
+                            color=C.Text,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -576,6 +591,29 @@ internal fun profileRating(score: Double?, playable: Boolean): String {
 }
 
 @Composable
+private fun LibraryPoster(item: Discover.Item, modifier: Modifier,
+                          onFocus: () -> Unit, beforeOpen: () -> Unit = {}) {
+    val (t,movie,series) = item
+    val muted = remember {
+        androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+            androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(.63f) })
+    }
+    FocusCard(onClick={ beforeOpen(); Pages.open(Page.Title(t,movie,series)) },
+        onMenu={TitleOptions.show(OptTarget(movie=movie,series=series,tmdb=t))},
+        modifier=modifier, onFocus=onFocus, travelling=true,scaleOnFocus=1.03f,shape=RoundedCornerShape(8.dp)) {
+        if(t.poster!=null) AsyncImage(t.poster,t.title,Modifier.fillMaxSize(),
+            contentScale=ContentScale.Crop, colorFilter=if(item.playable) null else muted,
+            alpha=if(item.playable) 1f else .87f)
+        else Text(t.title,Modifier.align(Alignment.Center).padding(8.dp),color=C.Text,fontSize=14.sp)
+        Text(profileRating(t.score,item.playable),
+            Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                .background(if(item.playable) Color(0xff006449) else Color(0xec16191f),RoundedCornerShape(5.dp))
+                .padding(horizontal=7.dp,vertical=3.dp),
+            fontSize=13.sp,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1)
+    }
+}
+
+@Composable
 private fun PersonPage(p: Page.Person) {
     val index = rememberLibraryIndex()
     val credits by produceSafe(p.credits,p.id) {
@@ -601,10 +639,6 @@ private fun PersonPage(p: Page.Person) {
         if (index == null) emptyList() else profileShelf(credits?.get(role).orEmpty(),index,order)
     }
     val available = remember(titles) { titles.count { it.playable } }
-    val muted = remember {
-        androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-            androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(.63f) })
-    }
     SafeEffect(Unit) { if (restore == null) { delay(100); first.tryFocus() } }
     SafeEffect(credits,index) {
         if (restore != null && credits != null && index != null && titles.isEmpty()) first.tryFocus()
@@ -661,21 +695,8 @@ private fun PersonPage(p: Page.Person) {
                     val h = maxHeight - 18.dp
                     GlideRow(Arrangement.spacedBy(12.dp),PaddingValues(9.dp),initialIndex=profileStart(start,titles.size)) {
                         itemsIndexed(titles,key={_,item->item.t.tmdbId+item.t.isTv}) { n,item ->
-                            val (t,movie,series) = item
-                            FocusCard(onClick={p.returnTo=t.tmdbId+t.isTv; Pages.open(Page.Title(t,movie,series))},
-                                onMenu={TitleOptions.show(OptTarget(movie=movie,series=series,tmdb=t))},
-                                modifier=Modifier.size(w,h).then(if(n==start) Modifier.focusRequester(target) else Modifier),
-                                onFocus={active=n}, travelling=true,scaleOnFocus=1.03f,shape=RoundedCornerShape(8.dp)) {
-                                if(t.poster!=null) AsyncImage(t.poster,t.title,Modifier.fillMaxSize(),
-                                    contentScale=ContentScale.Crop, colorFilter=if(item.playable) null else muted,
-                                    alpha=if(item.playable) 1f else .87f)
-                                else Text(t.title,Modifier.align(Alignment.Center).padding(8.dp),color=C.Text,fontSize=14.sp)
-                                Text(profileRating(t.score,item.playable),
-                                    Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                                        .background(if(item.playable) Color(0xff006449) else Color(0xec16191f),RoundedCornerShape(5.dp))
-                                        .padding(horizontal=7.dp,vertical=3.dp),
-                                    fontSize=13.sp,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1)
-                            }
+                            LibraryPoster(item, Modifier.size(w,h).then(if(n==start) Modifier.focusRequester(target) else Modifier),
+                                onFocus={ active=n }, beforeOpen={ p.returnTo=item.t.tmdbId+item.t.isTv })
                         }
                     }
                 }

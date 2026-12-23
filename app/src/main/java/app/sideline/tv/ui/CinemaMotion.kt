@@ -61,16 +61,24 @@ internal class MotionGate {
 internal fun shelfDistance(offset: Float, size: Float, viewport: Float, heading: Float): Float =
     offset - heading.coerceAtMost((viewport - size).coerceAtLeast(0f))
 
-// Anchor the focused poster just below its shelf heading. Horizontal rows must
+// The shelf already contains the heading. Ignore pixel rounding when settled.
+internal fun featuredDistance(offset: Float, size: Float, viewport: Float, inset: Float): Float {
+    val delta = shelfDistance(offset, size, viewport, inset)
+    return if (kotlin.math.abs(delta) <= 1f) 0f else delta
+}
+
+internal val LocalFeaturedShelf = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+// Horizontal rows must
 // keep the platform's independent left/right scrolling policy.
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FeaturedShelves(content: LazyListScope.() -> Unit) {
-    val heading = with(LocalDensity.current) { 48.dp.toPx() }
+    val heading = with(LocalDensity.current) { 8.dp.toPx() }
     val policy = remember(heading) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-                shelfDistance(offset, size, containerSize, heading)
+                featuredDistance(offset, size, containerSize, heading)
         }
     }
     CompositionLocalProvider(LocalBringIntoViewSpec provides policy) {
@@ -85,5 +93,5 @@ internal fun FeaturedShelves(content: LazyListScope.() -> Unit) {
 @Composable
 internal fun ShelfContent(content: @Composable () -> Unit) {
     val horizontal = remember { object : BringIntoViewSpec {} }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides horizontal, content = content)
+    CompositionLocalProvider(LocalBringIntoViewSpec provides horizontal, LocalFeaturedShelf provides true) { StableShelf(content) }
 }

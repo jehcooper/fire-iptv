@@ -25,9 +25,12 @@ internal class HomeShelfBounds : BringIntoViewResponder {
 }
 
 internal fun LazyListScope.homeShelf(key: String, content: @Composable () -> Unit) {
-    item(key = key) {
-        val bounds = remember { HomeShelfBounds() }
-        Box(Modifier.fillMaxWidth().onSizeChanged { bounds.height = it.height }
-            .bringIntoViewResponder(bounds)) { content() }
-    }
+    item(key = key) { StableShelf(content) }
+}
+
+@Composable
+internal fun StableShelf(content: @Composable () -> Unit) {
+    val bounds = remember { HomeShelfBounds() }
+    Box(Modifier.fillMaxWidth().onSizeChanged { bounds.height = it.height }
+        .bringIntoViewResponder(bounds)) { content() }
 }

@@ -336,12 +336,13 @@ private fun GridPoster(
     // Cancel pending caption scrolls as soon as this tile loses focus.
     // Featured already positions the poster and its shelf heading. A second
     // relocation of the caption interrupted that scroll near the row boundary.
-    if (focused && !inFeaturedGlide()) SafeEffect(bring) {
+    val featured = LocalFeaturedShelf.current
+    if (focused && !featured && !inFeaturedGlide()) SafeEffect(bring) {
         delay(65)
         bring.bringIntoView()
     }
     Column(modifier.fillMaxWidth().bringIntoViewRequester(bring)) {
-        FocusCard(onClick = onClick, onFocus = onFocus, onMenu = onMenu, travelling = true, scaleOnFocus = 1.035f,
+        FocusCard(onClick = onClick, onFocus = onFocus, onMenu = onMenu, travelling = true, scaleOnFocus = if (featured) 1f else 1.035f,
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().aspectRatio(if (landscape) 16f / 9f else 2f / 3f).onFocusChanged { focused = it.hasFocus }) { _ ->
             AsyncImage(model = still ?: hq ?: image, contentDescription = name, placeholder = ColorPainter(C.Surface2),

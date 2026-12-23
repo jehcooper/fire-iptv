@@ -18,4 +18,18 @@ class CinemaMotionTest {
         assertEquals(0f, shelfDistance(10f, 390f, 400f, 48f), .01f)
         assertEquals(0f, shelfDistance(0f, 450f, 400f, 48f), .01f)
     }
+
+    @Test fun featuredShelfStaysStillAcrossPostersAndDirectionReversals() {
+        val bounds = HomeShelfBounds()
+        for (height in listOf(330, 228)) {
+            bounds.height = height
+            for (x in listOf(8f,170f,332f,170f,8f)) {
+                val poster = androidx.compose.ui.geometry.Rect(x,38f,x+150f,height-60f)
+                val shelf = bounds.calculateRectForParent(poster)
+                for (rounding in listOf(-.75f,0f,.75f))
+                    assertEquals(0f, featuredDistance(shelf.top+8f+rounding,shelf.height,398f,8f),.001f)
+                assertEquals(200f,featuredDistance(shelf.top+208f,shelf.height,398f,8f),.001f)
+            }
+        }
+    }
 }
