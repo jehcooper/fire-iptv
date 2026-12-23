@@ -559,7 +559,7 @@ private fun FeaturedMovies(movies: List<Movie>, onOpen: (Movie) -> Unit) {
                 ShelfContent {
                     Column {
                         Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
+                        GlideRow(featured = true, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
                             items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
                                 val m = i.movie ?: return@items
                                 PosterCard(i.t.title, i.t.poster ?: m.poster, onClick = { onOpen(m) },
@@ -602,7 +602,7 @@ private fun FeaturedSeries(series: List<Series>, onOpen: (Series) -> Unit) {
                 ShelfContent {
                     Column {
                         Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
+                        GlideRow(featured = true, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
                             items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
                                 val sr = i.series ?: return@items
                                 PosterCard(i.t.title, i.t.backdrop?.replace("/w1280/", "/w780/") ?: i.t.poster ?: sr.cover, onClick = { onOpen(sr) },

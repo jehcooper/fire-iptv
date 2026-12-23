@@ -1,6 +1,7 @@
 package app.sideline.tv.ui
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.*
+import androidx.compose.ui.geometry.Rect
 import org.junit.Test
 
 class GlideTest {
@@ -23,5 +24,44 @@ class GlideTest {
             }
         }
         assertEquals(0f, rowDistance(0f, 600f, 500f), .01f)
+    }
+
+    @Test fun returningToFirstTwoMoviesDoesNotMoveTheDestination() {
+        // 150 dp posters, 12 dp gaps and 8 dp left padding. Simulate every
+        // intermediate offset while scrolling back toward the leading edge.
+        for (scroll in 0..150) {
+            for (left in listOf(8f, 170f, 332f)) {
+                val x = left - scroll
+                val target = x - settledDelta(x, 150f, 900f, scroll.toFloat(), 1000f)
+                assertEquals(minOf(left, 222f), target, .01f)
+            }
+        }
+        assertEquals(0f, settledDelta(170f, 150f, 900f, 0f, 0f), .01f)
+        assertEquals(12f, settledDelta(540f, 150f, 900f, 600f, 12f), .01f)
+    }
+
+    @Test fun newFocusStartsAtLastPaintEvenWhenReversing() {
+        val frame = GlideFrame()
+        val first = Rect(8f, 0f, 158f, 225f)
+        val second = Rect(170f, 0f, 320f, 225f)
+        val one = Any()
+        val two = Any()
+        frame.move(one, first)
+        frame.painted = first
+        frame.clear(one)
+        frame.move(two, second)
+        assertNull(frame.leaving)
+        val next = frame.flight!!
+        assertEquals(0f, next.progress.value, .001f)
+        assertEquals(first, next.start)
+        frame.move(two, second)
+        assertSame(next, frame.flight)
+        val mid = Rect(85f, 0f, 235f, 225f)
+        frame.painted = mid
+        frame.move(one, first)
+        frame.clear(two)
+        assertNull(frame.leaving)
+        assertEquals(mid, frame.flight!!.start)
+        assertEquals(0f, frame.flight!!.progress.value, .001f)
     }
 }

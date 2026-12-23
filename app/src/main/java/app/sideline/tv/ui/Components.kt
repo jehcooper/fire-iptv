@@ -100,9 +100,9 @@ fun TvRow(
     horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
     contentPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(0.dp),
     verticalAlignment: Alignment.Vertical = Alignment.Top,
+    state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
-    val state = androidx.compose.foundation.lazy.rememberLazyListState()
     androidx.compose.foundation.lazy.LazyRow(
         modifier
             .focusRestorer()
@@ -160,7 +160,7 @@ fun FocusCard(
             .background(if (focused) C.Surface2.copy(alpha = panelAlpha) else C.Surface.copy(alpha = panelAlpha))
             .border(if (focused) 2.dp else 0.dp, when {
                 !focused -> Color.Transparent
-                moving -> C.Accent.copy(alpha = .4f)
+                moving -> Color.Transparent
                 else -> C.Accent
             }, shape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
@@ -334,7 +334,9 @@ private fun GridPoster(
     // When selected, scroll so the whole tile shows: poster AND the title, year and genre underneath.
     val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     // Cancel pending caption scrolls as soon as this tile loses focus.
-    if (focused) SafeEffect(bring) {
+    // Featured already positions the poster and its shelf heading. A second
+    // relocation of the caption interrupted that scroll near the row boundary.
+    if (focused && !inFeaturedGlide()) SafeEffect(bring) {
         delay(65)
         bring.bringIntoView()
     }
