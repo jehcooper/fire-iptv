@@ -67,10 +67,13 @@ fun CategoryItem(
     val label = m?.groupValues?.get(1) ?: name
     val count = m?.groupValues?.get(2)
     FocusCard(onClick = onClick, onFocus = if (selectOnFocus) onClick else null, onMenu = onMenu, modifier = modifier.fillMaxWidth(), scaleOnFocus = 1.0f, shape = RoundedCornerShape(10.dp)) { f ->
-        Box(Modifier.matchParentSize().background(when { f -> C.Accent.copy(alpha = 0.13f); else -> C.Rail }))
+        val tint by androidx.compose.animation.animateColorAsState(
+            if (f) androidx.compose.ui.graphics.lerp(C.Rail, C.Accent, .14f) else C.Rail,
+            animationSpec = androidx.compose.animation.core.tween(115), label = "Category focus")
+        Box(Modifier.matchParentSize().background(tint))
         androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = when { f || selected -> C.Accent; else -> C.Muted }, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontWeight = if (selected || f) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
+                fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             if (count != null) Text(count, color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
         }
     }

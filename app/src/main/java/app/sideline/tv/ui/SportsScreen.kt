@@ -198,7 +198,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
 
     var listMode by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(
-        0f to Color(0xFF0C2035), .24f to C.Bg, 1f to C.Bg)).padding(horizontal = 24.dp)) {
+        0f to Color(0xFF070B10), .28f to C.Bg, 1f to C.Bg)).padding(horizontal = 24.dp)) {
         if (tables == null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Sports Hub", color = C.Text, fontSize = 27.sp, fontWeight = FontWeight.Bold,
@@ -215,7 +215,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
             SafeEffect(sport) {
                 val index = shortcuts.indexOf(sport)
                 if (index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.index == index + 1 })
-                    strip.scrollToItem(index)
+                    strip.animateScrollToItem(index)
             }
             LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)) {
@@ -248,7 +248,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
             androidx.compose.runtime.key(sport, stateF, favF) {
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                     val cardWidth = (maxWidth - 36.dp) / 3
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+                    LazyColumn(Modifier.fillMaxSize().arrive(sport, 5f, 150), contentPadding = PaddingValues(bottom = 20.dp)) {
                         items(sections, key = { it.first }) { (title, games) ->
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
@@ -933,15 +933,15 @@ private fun MatchTile(game: Game, modifier: Modifier, favourite: Boolean, alerts
         shape = shape, scaleOnFocus = 1.018f) { focus ->
         androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
             drawRect(Color(0xFF070B12))
-            drawRect(Brush.radialGradient(listOf(edge.copy(alpha = .52f), Color.Transparent),
+            drawRect(Brush.radialGradient(listOf(edge.copy(alpha = .16f), Color.Transparent),
                 center = Offset(size.width, size.height * .52f), radius = size.width * .74f))
             // Curved banks of distant lights stay behind the scores, with no network artwork.
             for (i in 0..23) {
                 val u = i / 23f
                 val at = Offset(size.width * u, size.height * (.04f + .22f * u * (1f - u)))
-                if (i % 4 == 0) drawCircle(Brush.radialGradient(listOf(Color(0x443FA7FF), Color.Transparent),
+                if (i % 4 == 0) drawCircle(Brush.radialGradient(listOf(Color(0x163F79AF), Color.Transparent),
                     at, size.height * .24f), size.height * .24f, at)
-                drawCircle(Color(0x7779CCFF), .8.dp.toPx(), at)
+                drawCircle(Color(0x405990BF), .8.dp.toPx(), at)
             }
         }
         Column(Modifier.fillMaxSize().border(1.dp, if (focus) C.Accent else Color(0xFF354153), shape)

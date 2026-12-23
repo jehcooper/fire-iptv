@@ -89,7 +89,7 @@ fun PagesHost() {
     val top = Pages.stack.lastOrNull() ?: return
     TvDialog({ Pages.back() }) {
         key(Pages.stack.size, top) {
-            Box(Modifier.fillMaxSize().background(C.Bg)) {
+            Box(Modifier.fillMaxSize().background(C.Bg).arrive(top, 10f, 190)) {
                 when (top) {
                     is Page.Title -> TitlePage(top)
                     is Page.Person -> PersonPage(top)

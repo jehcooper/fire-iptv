@@ -186,7 +186,7 @@ private fun <T> VodBrowser(
         }, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
             if (featured != null) item { CategoryItem("Featured", selected == FEATURED,
                 modifier = if (entryKey == FEATURED) Modifier.focusRequester(entryReq) else Modifier) { selected = FEATURED } }
-            if (continueItems.isNotEmpty()) item { CategoryItem("Continue watching  (${continueItems.size})", selected == CONTINUE) { selected = CONTINUE } }
+            if (continueItems.isNotEmpty()) item { CategoryItem("Continue watching", selected == CONTINUE) { selected = CONTINUE } }
             item { CategoryItem("Watchlist  ($watchCount)", selected == WATCHLIST,
                 modifier = if (entryKey == WATCHLIST) Modifier.focusRequester(entryReq) else Modifier) { selected = WATCHLIST } }
             item { CategoryItem("All titles  (${visibleAll.size})", selected == EVERYTHING) { selected = EVERYTHING } }
@@ -206,7 +206,7 @@ private fun <T> VodBrowser(
         }
         }
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).arrive(selected, 4f, 125)) {
             val heading = when (selected) {
                 FEATURED -> "Featured"
                 CONTINUE -> "Continue watching"
@@ -554,17 +554,19 @@ private fun FeaturedMovies(movies: List<Movie>, onOpen: (Movie) -> Unit) {
             else if (raw.isEmpty()) "Loading what's trending…" else "None of this week's trending movies are in your library yet.",
             color = C.Muted, modifier = Modifier.padding(16.dp),
         )
-        else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
+        else -> FeaturedShelves {
             items((r).distinctBy { it.title }, key = { it.title }) { row ->
-                Column {
-                    Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                    TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
-                        items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
-                            val m = i.movie ?: return@items
-                            PosterCard(i.t.title, i.t.poster ?: m.poster, onClick = { onOpen(m) },
-                                onMenu = { TitleOptions.show(OptTarget(movie = m, tmdb = i.t)) },
-                                badge = i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
-                                meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull()).joinToString(" · "))
+                ShelfContent {
+                    Column {
+                        Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
+                            items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
+                                val m = i.movie ?: return@items
+                                PosterCard(i.t.title, i.t.poster ?: m.poster, onClick = { onOpen(m) },
+                                    onMenu = { TitleOptions.show(OptTarget(movie = m, tmdb = i.t)) },
+                                    badge = i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
+                                    meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull()).joinToString(" · "))
+                            }
                         }
                     }
                 }
@@ -595,17 +597,19 @@ private fun FeaturedSeries(series: List<Series>, onOpen: (Series) -> Unit) {
             else if (raw.isEmpty()) "Loading what's trending…" else "None of this week's trending shows are in your library yet.",
             color = C.Muted, modifier = Modifier.padding(16.dp),
         )
-        else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
+        else -> FeaturedShelves {
             items((r).distinctBy { it.title }, key = { it.title }) { row ->
-                Column {
-                    Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                    TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
-                        items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
-                            val sr = i.series ?: return@items
-                            PosterCard(i.t.title, i.t.backdrop?.replace("/w1280/", "/w780/") ?: i.t.poster ?: sr.cover, onClick = { onOpen(sr) },
-                                onMenu = { TitleOptions.show(OptTarget(series = sr, tmdb = i.t)) },
-                                badge = i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
-                                meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull()).joinToString(" · "))
+                ShelfContent {
+                    Column {
+                        Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
+                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
+                            items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
+                                val sr = i.series ?: return@items
+                                PosterCard(i.t.title, i.t.backdrop?.replace("/w1280/", "/w780/") ?: i.t.poster ?: sr.cover, onClick = { onOpen(sr) },
+                                    onMenu = { TitleOptions.show(OptTarget(series = sr, tmdb = i.t)) },
+                                    badge = i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
+                                    meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull()).joinToString(" · "))
+                            }
                         }
                     }
                 }

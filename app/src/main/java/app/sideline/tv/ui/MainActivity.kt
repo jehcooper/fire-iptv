@@ -122,7 +122,7 @@ private fun Root() {
         Column(Modifier.fillMaxSize()) {
             CinemaHeader(tab, loading, build) { tab = it }
             if (loading) Box(Modifier.padding(horizontal = 28.dp)) { LoadingStrip() }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().arrive(tab)) {
                 when (tab) {
                     Tab.Home -> HomeScreen(goTo = { tab = it })
                     Tab.Search -> SearchScreen()
@@ -180,7 +180,9 @@ private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -
         order.forEach { t ->
             var active by remember { mutableStateOf(false) }
             Box(Modifier.focusRequester(targets.getValue(t)).onFocusChanged { active = it.isFocused }
-                .height(36.dp).background(if (active) C.Accent else Color.Transparent, RoundedCornerShape(7.dp))
+                .focusLift(active, 1.055f)
+                .height(36.dp).background(if (active) C.Accent.copy(alpha = .14f) else Color.Transparent, RoundedCornerShape(7.dp))
+                .border(1.dp, if (active) C.Accent else Color.Transparent, RoundedCornerShape(7.dp))
                 .clickable {
                     select(t)
                     scope.launch {
@@ -188,7 +190,7 @@ private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -
                         if (active) focus.moveFocus(FocusDirection.Down)
                     }
                 }.padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
-                val tint = if (active) C.OnAccent else C.Text
+                val tint = if (active) C.Accent else C.Text
                 if (t == Tab.Settings || t == Tab.Discover) {
                     androidx.compose.material3.Icon(t.icon, t.label, Modifier.size(21.dp), tint = tint)
                 } else Text(t.label, color = tint, fontSize = 15.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)

@@ -6,7 +6,6 @@ import androidx.compose.ui.focus.focusProperties
 
 import androidx.compose.runtime.produceState
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -50,7 +49,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.ColorPainter
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -72,7 +70,6 @@ import app.sideline.tv.sports.ScoreAlert
 import coil.compose.AsyncImage
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -141,11 +138,10 @@ fun FocusCard(
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) scaleOnFocus else 1f, label = "scale")
     val panelAlpha = LocalPanelAlpha.current
     Box(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .focusLift(focused, scaleOnFocus)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocus?.invoke()
@@ -329,12 +325,13 @@ private fun GridPoster(
     var focused by remember { mutableStateOf(false) }
     // When selected, scroll so the whole tile shows: poster AND the title, year and genre underneath.
     val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    val scope = app.sideline.tv.ui.rememberSafeScope()
+    // Cancel pending caption scrolls as soon as this tile loses focus.
+    if (focused) SafeEffect(bring) {
+        delay(65)
+        bring.bringIntoView()
+    }
     Column(modifier.fillMaxWidth().bringIntoViewRequester(bring)) {
-        FocusCard(onClick = onClick, onFocus = {
-            focused = true; onFocus?.invoke()
-            scope.launch { delay(60); try { bring.bringIntoView() } catch (_: Exception) {} }
-        }, onMenu = onMenu, scaleOnFocus = 1.04f,
+        FocusCard(onClick = onClick, onFocus = onFocus, onMenu = onMenu, scaleOnFocus = 1.035f,
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().aspectRatio(if (landscape) 16f / 9f else 2f / 3f).onFocusChanged { focused = it.hasFocus }) { _ ->
             AsyncImage(model = still ?: hq ?: image, contentDescription = name, placeholder = ColorPainter(C.Surface2),
@@ -347,7 +344,7 @@ private fun GridPoster(
         }
         // Full title (wraps, never cut short), accent-coloured while selected; then year · genre.
         Text(name, color = if (focused) C.Accent else C.Text, fontSize = 14.sp, lineHeight = 1.3.em,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp))
         val meta = metaOverride ?: listOfNotNull(year, genres.firstOrNull()).joinToString(" · ")
         if (meta.isNotBlank()) Text(meta, color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, start = 2.dp, end = 2.dp))

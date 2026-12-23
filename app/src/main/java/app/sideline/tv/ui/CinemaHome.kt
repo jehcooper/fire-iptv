@@ -91,6 +91,7 @@ internal fun CinemaFeature(local: List<Movie>, atTop: Boolean, customize: () -> 
             } else false },
         verticalArrangement = Arrangement.Center) {
         Text("FEATURED FILM", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 2.3.sp)
+        Column(Modifier.arrive(pick.movie.key, 6f, 200)) {
         Text(pick.title.uppercase(), fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
             fontSize = if (pick.title.length > 21) 29.sp else 39.sp, color = C.Text,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(.66f))
@@ -98,6 +99,7 @@ internal fun CinemaFeature(local: List<Movie>, atTop: Boolean, customize: () -> 
         val plot = pick.info?.overview.orEmpty()
         if (plot.isNotBlank()) Text(plot, color = C.Text, fontSize = 14.sp, lineHeight = 19.sp,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp).fillMaxWidth(.54f))
+        }
         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CinemaButton(if (resume == null) "▶   Play" else "▶   Resume", Modifier.focusRequester(playTarget), true) {
                 if (resume == null) Play.movie(ctx, pick.movie) else Play.resume(ctx, resume)
