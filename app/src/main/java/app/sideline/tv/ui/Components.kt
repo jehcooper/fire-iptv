@@ -158,7 +158,7 @@ fun FocusCard(
             }
             .clip(shape)
             .background(if (focused) C.Surface2.copy(alpha = panelAlpha) else C.Surface.copy(alpha = panelAlpha))
-            .border(if (focused) 3.dp else 0.dp, if (focused) C.Accent else Color.Transparent, shape)
+            .border(if (focused) 2.dp else 0.dp, if (focused) C.Accent else Color.Transparent, shape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
     ) { content(focused) }
 }
@@ -251,6 +251,7 @@ fun GameCard(
 
 /** Channel or poster tile with an image and caption. */
 /** True inside poster grids: tiles fill their column instead of a fixed size. */
+internal val LocalLandscape = androidx.compose.runtime.staticCompositionLocalOf { false }
 val LocalPosterFill = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 @Composable
@@ -265,7 +266,7 @@ fun PosterCard(
 ) {
     // Every poster (grids and rows alike) is a clean picture with the title and year · genre underneath.
     if (!wide) {
-        GridPoster(title, image, onClick, if (LocalPosterFill.current) modifier else modifier.width(150.dp), badge, onFocus, onMenu, badgeColor, kind, meta)
+        GridPoster(title, image, onClick, if (LocalPosterFill.current) modifier else modifier.width(if (LocalLandscape.current) 222.dp else 150.dp), badge, onFocus, onMenu, badgeColor, kind, meta)
         return
     }
     val w = if (wide) 220.dp else 150.dp
@@ -307,6 +308,7 @@ private fun GridPoster(
     onFocus: (() -> Unit)?, onMenu: (() -> Unit)?, badgeColor: Color, kind: String?, metaOverride: String? = null,
 ) {
     val clean = remember(title) { app.sideline.tv.data.MovieInfoService.cleanTitle(title) }
+    val landscape = LocalLandscape.current
     val hasYearInTitle = RX_TRAILING_YEAR.containsMatchIn(title)
     val name = if (kind != null) clean.first else if (hasYearInTitle) title.replace(RX_TRAILING_YEAR_SPACED, "") else title
     val year = clean.second ?: RX_YEAR_IN_BRACKETS.find(title)?.value?.trim('(', ')')
@@ -315,7 +317,15 @@ private fun GridPoster(
         delay(450)   // only for tiles you stop on or scroll past slowly
         value = app.sideline.tv.data.TmdbApi.poster(clean.first, clean.second, kind == "series")
     }
-    val genres = remember(hq, clean) { if (kind != null) app.sideline.tv.data.TmdbApi.cachedGenres(clean.first, clean.second, kind == "series") else emptyList() }
+    val still by produceSafe<String?>(if (landscape && kind == "series") app.sideline.tv.data.TmdbApi.still(clean.first, clean.second) else null, title, landscape, kind, hq) {
+        if (!landscape || kind != "series" || value != null || !app.sideline.tv.data.Tmdb.configured) return@produceSafe
+        delay(550)
+        // Backfill old poster-only cache entries. New searches already store both images.
+        if (hq != null && app.sideline.tv.data.TmdbApi.still(clean.first, clean.second) == null)
+            app.sideline.tv.data.TmdbApi.findId(clean.first, clean.second, true)
+        value = app.sideline.tv.data.TmdbApi.still(clean.first, clean.second)
+    }
+    val genres = remember(hq, clean, still) { if (kind != null) app.sideline.tv.data.TmdbApi.cachedGenres(clean.first, clean.second, kind == "series") else emptyList() }
     var focused by remember { mutableStateOf(false) }
     // When selected, scroll so the whole tile shows: poster AND the title, year and genre underneath.
     val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
@@ -326,8 +336,8 @@ private fun GridPoster(
             scope.launch { delay(60); try { bring.bringIntoView() } catch (_: Exception) {} }
         }, onMenu = onMenu, scaleOnFocus = 1.04f,
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { focused = it.hasFocus }) { _ ->
-            AsyncImage(model = hq ?: image, contentDescription = name, placeholder = ColorPainter(C.Surface2),
+            modifier = Modifier.fillMaxWidth().aspectRatio(if (landscape) 16f / 9f else 2f / 3f).onFocusChanged { focused = it.hasFocus }) { _ ->
+            AsyncImage(model = still ?: hq ?: image, contentDescription = name, placeholder = ColorPainter(C.Surface2),
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             // Rating in the bottom-right corner of the poster.
             if (badge != null) Text(badge, color = if (badgeColor == C.Live) Color.White else C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
@@ -616,5 +626,17 @@ fun PairCodeHost() {
                 Text("Not you? Press Back.", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
+    }
+}
+
+@Composable
+internal fun CinemaAction(label: String, selected: Boolean = false, action: () -> Unit) {
+    val shape = RoundedCornerShape(6.dp)
+    FocusCard(onClick = action, shape = shape, scaleOnFocus = 1f) { focused ->
+        Text(label, color = if (selected) C.OnAccent else if (focused) C.Gold else C.Text,
+            maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.background(if (selected) C.Accent else C.Bg)
+                .border(1.dp, if (focused || selected) C.Accent else C.Muted.copy(alpha = .36f), shape)
+                .padding(horizontal = 11.dp, vertical = 6.dp))
     }
 }

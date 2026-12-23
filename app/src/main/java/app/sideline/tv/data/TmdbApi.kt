@@ -148,6 +148,10 @@ object TmdbApi {
                 .ifEmpty { if (!year.isNullOrBlank()) Tmdb.get(path, q(false))?.get("results").arr()?.mapNotNull { it.obj() }.orEmpty() else emptyList() }
             val want = Discover.norm(name)
             val best = hits.firstOrNull { Discover.norm(it.s("title") ?: it.s("name") ?: "") == want } ?: hits.firstOrNull()
+            if (isTv) img(best?.s("backdrop_path"), "w780")?.let {
+                loadPosters()
+                if (stills.put(ck, it) == null) try { posterFile().appendText("@still\t$ck\t$it\n") } catch (_: Exception) {}
+            }
             img(best?.s("poster_path"), "w500")?.let {
                 savePoster("${if (isTv) "tv" else "m"}|$name|$year", it, best?.get("genre_ids").arr()?.mapNotNull { g -> g.s() }?.joinToString(",") ?: "")
             }
@@ -157,6 +161,11 @@ object TmdbApi {
 
     // ---- Sharper posters for your library (kept on disk so each title is looked up once) ----
     private val posters = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val stills = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun still(name: String, year: String?): String? {
+        loadPosters()
+        return stills["tv|$name|$year"]
+    }
     private val posterGenres = java.util.concurrent.ConcurrentHashMap<String, String>()
     @Volatile private var postersLoaded = false
     private fun posterFile() = java.io.File(Net.cacheDir ?: java.io.File("/tmp"), "tmdb_posters.txt")
@@ -166,7 +175,8 @@ object TmdbApi {
         try {
             posterFile().takeIf { it.exists() }?.forEachLine { l ->
                 val f = l.split('\t')
-                if (f.size >= 2) { posters[f[0]] = f[1]; if (f.size >= 3 && f[2].isNotBlank()) posterGenres[f[0]] = f[2] }
+                if (f.size == 3 && f[0] == "@still") stills[f[1]] = f[2]
+                else if (f.size >= 2) { posters[f[0]] = f[1]; if (f.size >= 3 && f[2].isNotBlank()) posterGenres[f[0]] = f[2] }
             }
         } catch (_: Exception) {}
     }

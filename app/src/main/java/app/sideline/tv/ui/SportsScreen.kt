@@ -46,6 +46,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -194,16 +196,20 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
         } }) stateF = StateFilter.ALL
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
+    var listMode by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(
+        0f to Color(0xFF0C2035), .24f to C.Bg, 1f to C.Bg)).padding(horizontal = 24.dp)) {
         if (tables == null) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(6.dp)) {
-                items(StateFilter.values().toList(), key = { it.name }) { f ->
-                    Chip("${f.label}  ${counts[f] ?: 0}", stateF == f,
-                        onClick = { stateF = f; shownId = null }, compact = true)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Sports Hub", color = C.Text, fontSize = 27.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 5.dp, end = 18.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(5.dp)) {
+                    item { CinemaAction(if (listMode) "Cards" else "List view") { listMode = !listMode } }
+                    item { CinemaAction("${stateF.label}  ${counts[stateF] ?: 0} ▾", stateF != StateFilter.ALL) { picker = "state" } }
+                    item { CinemaAction("${favF.label} ▾", favF != FavFilter.ALL) { picker = "fav" } }
+                    item { CinemaAction("Standings ▾") { picker = "tables" } }
+                    item { CinemaAction("Settings") { goTo(Tab.Settings) } }
                 }
-                item { Chip("${favF.label} ▾", favF != FavFilter.ALL, { picker = "fav" }, compact = true) }
-                item { Chip("Tables ▾", false, { picker = "tables" }, compact = true) }
-                item { Chip("Settings", false, { goTo(Tab.Settings) }, compact = true) }
             }
             val strip = rememberLazyListState()
             SafeEffect(sport) {
@@ -213,7 +219,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
             }
             LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)) {
-                item { Chip("Leagues ▾", false, { picker = "sport" }, compact = true) }
+                item { CinemaAction("Leagues ▾") { picker = "sport" } }
                 items(shortcuts, key = { it }) { id ->
                     val league = Leagues.byId(id)
                     val name = when {
@@ -224,18 +230,8 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                     }
                     val games = pool[id].orEmpty()
                     val live = games.count { it.isLive }
-                    val next = games.count { it.state == "pre" }
-                    val done = games.count { it.isFinal }
-                    val summary = listOfNotNull(if (live > 0) "$live live" else null,
-                        if (next > 0) "$next upcoming" else null,
-                        if (stateF == StateFilter.FINAL || next + live == 0) "$done final" else null).joinToString(" · ")
-                    FocusCard(onClick = { selectLeague(id) }, shape = RoundedCornerShape(9.dp), scaleOnFocus = 1.02f) { focused ->
-                        Column(Modifier.background(if (id == sport) C.Gold.copy(alpha = 0.16f) else C.Surface)
-                            .padding(horizontal = 12.dp, vertical = 5.dp)) {
-                            Text(name, color = if (id == sport || focused) C.Gold else C.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text(summary, color = if (live > 0) C.Text else C.Muted, fontSize = 11.sp)
-                        }
-                    }
+                    val summary = if (live > 0) "  ·  $live live" else "  ·  ${games.size}"
+                    CinemaAction(name + summary, id == sport) { selectLeague(id) }
                 }
             }
         } else {
@@ -248,6 +244,30 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
             TablesView(t, remember(favTeams) { favTeams.map { it.substringAfter('|') }.toSet() })
         } else if (shownGames.isEmpty()) {
             EmptyState("No games here", if (board.isEmpty()) "Loading scores…" else "Nothing matches these filters right now. Try “All games” or “All sports”.")
+        } else if (!listMode) {
+            androidx.compose.runtime.key(sport, stateF, favF) {
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val cardWidth = (maxWidth - 36.dp) / 3
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+                        items(sections, key = { it.first }) { (title, games) ->
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
+                                    if (title == "Live") Text("●  ", color = C.Live, fontSize = 16.sp)
+                                    Text(if (title == "Live") "Live now" else title, color = C.Text,
+                                        fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                                    Text("   ${games.size}", color = C.Muted, fontSize = 14.sp)
+                                }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
+                                    items(games.distinctBy { it.id }, key = { it.id }) { game ->
+                                        MatchTile(game, Modifier.width(cardWidth), isMine(game), game.id in followed,
+                                            spoilerFree, { openGame = game }, { prefs.toggleFollow(game.id) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         } else androidx.compose.runtime.key(sport, stateF, favF) { Row(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.weight(1.05f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
@@ -281,6 +301,8 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     }
 
     when (picker) {
+        "state" -> PickDialog("Game status", StateFilter.values().map { it.name to "${it.label}  ${counts[it] ?: 0}" },
+            stateF.name, onPick = { stateF = StateFilter.valueOf(it); shownId = null; picker = null }, onDismiss = { picker = null })
         "sport" -> PickDialog("Choose a league", (listOf("all") + leagues.map { it.id }.distinct()).map { id ->
             val games = pool[id].orEmpty()
             id to "${Leagues.byId(id)?.name ?: "All sports"}  ·  ${games.count { it.isLive }} live  ·  ${games.count { it.state == "pre" }} upcoming  ·  ${games.count { it.isFinal }} final"
@@ -898,6 +920,56 @@ fun VideoListDialog(title: String, vids: List<app.sideline.tv.data.Recaps.Video>
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MatchTile(game: Game, modifier: Modifier, favourite: Boolean, alerts: Boolean,
+                      hidden: Boolean, open: () -> Unit, toggle: () -> Unit) {
+    val edge = C.hex(game.home?.color, Color(0xFF346598))
+    val shape = RoundedCornerShape(9.dp)
+    FocusCard(onClick = open, onMenu = toggle, modifier = modifier.height(138.dp),
+        shape = shape, scaleOnFocus = 1.018f) { focus ->
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            drawRect(Color(0xFF070B12))
+            drawRect(Brush.radialGradient(listOf(edge.copy(alpha = .52f), Color.Transparent),
+                center = Offset(size.width, size.height * .52f), radius = size.width * .74f))
+            // Curved banks of distant lights stay behind the scores, with no network artwork.
+            for (i in 0..23) {
+                val u = i / 23f
+                val at = Offset(size.width * u, size.height * (.04f + .22f * u * (1f - u)))
+                if (i % 4 == 0) drawCircle(Brush.radialGradient(listOf(Color(0x443FA7FF), Color.Transparent),
+                    at, size.height * .24f), size.height * .24f, at)
+                drawCircle(Color(0x7779CCFF), .8.dp.toPx(), at)
+            }
+        }
+        Column(Modifier.fillMaxSize().border(1.dp, if (focus) C.Accent else Color(0xFF354153), shape)
+            .padding(horizontal = 12.dp, vertical = 7.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text((Leagues.byId(game.leagueId)?.tag ?: game.leagueId) + (if (favourite) "  ★" else "") + (if (alerts) "  • Alerts" else ""),
+                    color = C.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Spacer(Modifier.width(8.dp))
+                val status = when {
+                    game.state == "pre" && !game.scheduleException() && game.startMillis > 0 -> dayTimeOf(game.startMillis)
+                    hidden && game.isLive -> "Live"
+                    hidden && game.isFinal -> "Final"
+                    else -> game.detail
+                }
+                Text(status, color = C.Text, fontSize = 12.sp, modifier = Modifier.weight(1f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (game.isTeamGame) listOfNotNull(game.away, game.home).forEach { team ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AsyncImage(model = team.logo, contentDescription = null, modifier = Modifier.size(30.dp))
+                    Text(team.name.ifBlank { team.shortName }, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 7.dp))
+                    if (!hidden && game.state != "pre") Text(team.score, color = C.Text, fontWeight = FontWeight.Bold, fontSize = 21.sp)
+                }
+            } else Text(game.title, color = C.Text, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x44FFFFFF)))
+            Text(game.broadcasts.distinct().take(3).joinToString("  ·  ").ifBlank { game.venue.ifBlank { "Game details" } },
+                color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

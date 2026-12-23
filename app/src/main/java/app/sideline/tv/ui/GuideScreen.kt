@@ -59,24 +59,23 @@ fun ProgramGuide(channels: List<Channel>) {
     val nowSec = System.currentTimeMillis() / 1000
     var windowStart by remember { mutableLongStateOf(nowSec - nowSec % 1800) }
     val windowLen = 150 * 60L
-    var focused by remember { mutableStateOf<Pair<Channel, EpgItem?>?>(null) }
+    var focused by remember(channels, windowStart) { mutableStateOf<Pair<Channel, EpgItem?>?>(null) }
     val savedReminders by SidelineApp.reminders.list.collectAsState()
     var tick by remember { mutableLongStateOf(nowSec) }
     SafeEffect(Unit) { while (true) { delay(60_000); tick = System.currentTimeMillis() / 1000 } }
 
     Column(Modifier.fillMaxSize()) {
-        // Top: channel logo for the highlighted channel, and the highlighted programme's details.
-        Row(Modifier.fillMaxWidth().height(146.dp)) {
-            LivePreview(focused?.first, Modifier.width(260.dp).fillMaxHeight())
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(C.Surface).padding(horizontal = 18.dp, vertical = 12.dp)) {
-                val f = focused
+        var initial by remember(channels, windowStart) { mutableStateOf<EpgItem?>(null) }
+        val f = focused ?: channels.firstOrNull()?.let { it to initial }
+        Row(Modifier.fillMaxWidth().height(126.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(C.Bg, C.Rail, C.Surface))),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.Center) {
                 if (f?.second == null) {
-                    Text(f?.first?.name ?: "TV guide", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(f?.first?.name ?: "TV Guide", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text("OK: on now → watch · earlier → catch-up (⟲) · later → reminder 🔔", color = C.Muted, fontSize = 13.sp, maxLines = 2)
                 } else {
                     val p = f.second!!
-                    Text(p.title, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(p.title, color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val intentHint = when {
                         p.end <= tick && f.first.hasArchive -> "OK  •  Watch from the start"
                         p.end <= tick -> "No replay  •  OK for live TV"
@@ -92,8 +91,11 @@ fun ProgramGuide(channels: List<Channel>) {
                         modifier = Modifier.padding(top = 4.dp))
                 }
             }
+            f?.first?.let { channel ->
+                if (!channel.logo.isNullOrBlank()) AsyncImage(model = channel.logo, contentDescription = null,
+                    modifier = Modifier.size(width = 225.dp, height = 98.dp).padding(horizontal = 24.dp))
+            }
         }
-        Spacer(Modifier.height(8.dp))
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val chanW = 170.dp
@@ -116,9 +118,13 @@ fun ProgramGuide(channels: List<Channel>) {
                         }
                     }
                 }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = 30.dp)) {
                     items((channels).distinctBy { it.key }, key = { it.key }) { c ->
                         GuideRow(c, windowStart, windowLen, chanW, gridW, perSec, tick,
+                            onLoaded = { rows ->
+                                if (c.key == channels.firstOrNull()?.key) initial = rows.firstOrNull { tick in it.start until it.end && it.end > windowStart && it.start < windowStart + windowLen }
+                                    ?: rows.firstOrNull { it.end > windowStart && it.start < windowStart + windowLen }
+                            },
                             onFocus = { focused = c to it },
                             onPick = { item -> pickProgramme(ctx, c, item, channels) })
                     }
@@ -127,11 +133,8 @@ fun ProgramGuide(channels: List<Channel>) {
             // "Now" line.
             val nowX = chanW + 8.dp + perSec * (tick - windowStart).toFloat()
             if (tick in windowStart..(windowStart + windowLen)) {
-                Box(Modifier.offset(x = nowX, y = 34.dp).width(2.dp).fillMaxHeight().background(C.Accent.copy(alpha = 0.85f)))
-                // "NOW 12:25" pill on the time ruler (OK on it jumps back to now).
-                Text("NOW ${timeOf(tick * 1000)}", color = C.OnAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.offset(x = nowX - 40.dp, y = 8.dp).clip(RoundedCornerShape(50)).background(C.Accent)
-                        .padding(horizontal = 8.dp, vertical = 3.dp))
+                Box(Modifier.offset(x = nowX, y = 35.dp).width(1.dp).fillMaxHeight().background(C.Live))
+                Box(Modifier.offset(x = nowX - 3.dp, y = 32.dp).size(7.dp).clip(RoundedCornerShape(50)).background(C.Live))
             }
         }
     }
@@ -140,13 +143,14 @@ fun ProgramGuide(channels: List<Channel>) {
 @Composable
 private fun GuideRow(
     c: Channel, windowStart: Long, windowLen: Long, chanW: Dp, gridW: Dp, perSec: Dp, now: Long,
-    onFocus: (EpgItem?) -> Unit, onPick: (EpgItem?) -> Unit,
+    onLoaded: (List<EpgItem>) -> Unit, onFocus: (EpgItem?) -> Unit, onPick: (EpgItem?) -> Unit,
 ) {
     var items by remember(c.key) { mutableStateOf<List<EpgItem>?>(null) }
     val allReminders by SidelineApp.reminders.list.collectAsState()
     val reminderStarts = remember(allReminders, c.key) { allReminders.filter { it.channelKey == c.key }.map { it.start }.toSet() }
     val guideVersion by app.sideline.tv.data.FullGuide.version.collectAsState()
     SafeEffect(c.key, guideVersion) { items = SidelineApp.repo.epgCached(c) }
+    SafeEffect(items, windowStart, c.key) { items?.let(onLoaded) }
     val windowEnd = windowStart + windowLen
     val slots = remember(items, windowStart) {
         val list = (items ?: emptyList()).filter { it.end > windowStart && it.start < windowEnd && it.end > it.start }.sortedBy { it.start }
@@ -162,9 +166,9 @@ private fun GuideRow(
             if (cursor < windowEnd - 60) add(Slot(null, cursor, windowEnd))
         }
     }
-    Row(Modifier.height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         FocusCard(onClick = { onPick(null) }, onFocus = { onFocus(null) }, modifier = Modifier.width(chanW).fillMaxHeight(),
-            scaleOnFocus = 1.0f, shape = RoundedCornerShape(8.dp)) { _ ->
+            scaleOnFocus = 1.0f, shape = RoundedCornerShape(2.dp)) { _ ->
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(width = 40.dp, height = 28.dp))
                 Spacer(Modifier.width(8.dp))
@@ -174,19 +178,19 @@ private fun GuideRow(
         Spacer(Modifier.width(8.dp))
         Row(Modifier.width(gridW).fillMaxHeight()) {
             if (items == null) {
-                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(C.Surface.copy(alpha = 0.5f)))
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(2.dp)).background(C.Surface.copy(alpha = 0.5f)))
             } else slots.forEach { slot ->
                 val w = (perSec * (slot.end - slot.start).toFloat() - 3.dp).coerceAtLeast(6.dp)
                 val airing = slot.item != null && now in slot.item.start until slot.item.end
                 val past = slot.item != null && slot.item.end <= now
                 FocusCard(
                     onClick = { onPick(slot.item) }, onFocus = { onFocus(slot.item) },
-                    modifier = Modifier.width(w).fillMaxHeight().padding(end = 0.dp), scaleOnFocus = 1.0f, shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.width(w).fillMaxHeight().padding(end = 0.dp), scaleOnFocus = 1.0f, shape = RoundedCornerShape(2.dp),
                 ) { f ->
                     Box(Modifier.fillMaxSize().background(when {
                         f -> C.Surface2
-                        airing -> C.Accent.copy(alpha = 0.16f)
-                        else -> C.Surface
+                        airing -> C.Surface
+                        else -> C.Rail
                     }).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
                         val replay = past && c.hasArchive
                         val reminder = !past && slot.item != null && slot.item.start in reminderStarts

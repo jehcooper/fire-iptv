@@ -122,7 +122,7 @@ private fun Root() {
         Column(Modifier.fillMaxSize()) {
             CinemaHeader(tab, loading, build) { tab = it }
             if (loading) Box(Modifier.padding(horizontal = 28.dp)) { LoadingStrip() }
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
                     Tab.Home -> HomeScreen(goTo = { tab = it })
                     Tab.Search -> SearchScreen()
@@ -134,8 +134,8 @@ private fun Root() {
                     Tab.Settings -> SettingsScreen()
                 }
             }
+            if (tab != Tab.Home) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { HintBar(tab) }
         }
-        if (tab != Tab.Home) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { HintBar(tab) }
         ScorePopupHost()
         ReminderHost()
         NewEpisodeHost()

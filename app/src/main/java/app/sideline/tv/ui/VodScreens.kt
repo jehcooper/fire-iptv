@@ -172,11 +172,16 @@ private fun <T> VodBrowser(
     if (searching) SearchDialog(query, if (kind == "vod") "Search movies" else "Search series",
         onSearch = { query = it; selected = FIND; searching = false }, onDismiss = { searching = false })
 
-    Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 32.dp, top = 8.dp)) {
+    Row(Modifier.fillMaxSize().padding(start = 18.dp, end = 22.dp, top = 2.dp)) {
         // Coming in from the left menu, the cursor lands on the open section (your Watchlist).
         val entryReq = remember { FocusRequester() }
         val entryKey = remember { selected }
-        LazyColumn(Modifier.width(232.dp).focusProperties {
+        val isSeries = kind == "series"
+        val serif = androidx.compose.ui.text.font.FontFamily.Serif
+        Column(Modifier.width(184.dp).fillMaxHeight().background(C.Rail)) {
+        Text(if (isSeries) "Series" else "Movies", fontFamily = serif, color = C.Text, fontSize = 30.sp,
+            modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
+        LazyColumn(Modifier.fillMaxWidth().focusProperties {
             enter = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Right && entryKey in setOf(WATCHLIST, FEATURED)) entryReq.orDefault() else FocusRequester.Default }
         }, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
             if (featured != null) item { CategoryItem("Featured", selected == FEATURED,
@@ -184,16 +189,6 @@ private fun <T> VodBrowser(
             if (continueItems.isNotEmpty()) item { CategoryItem("Continue watching  (${continueItems.size})", selected == CONTINUE) { selected = CONTINUE } }
             item { CategoryItem("Watchlist  ($watchCount)", selected == WATCHLIST,
                 modifier = if (entryKey == WATCHLIST) Modifier.focusRequester(entryReq) else Modifier) { selected = WATCHLIST } }
-            item {
-                // OK always opens the search window (with the last search filled in);
-                // ▶ goes straight to the search bar on the right.
-                CategoryItem("Search", selected == FIND, selectOnFocus = false,
-                    modifier = Modifier.focusProperties { if (selected == FIND) right = searchBar.orDefault() }) {
-                    selected = FIND
-                    searching = true
-                }
-            }
-            item { CategoryItem("Sort: ${SORTS.firstOrNull { it.first == sortId }?.second ?: "Provider order"}", false, selectOnFocus = false) { sorting = true } }
             item { CategoryItem("All titles  (${visibleAll.size})", selected == EVERYTHING) { selected = EVERYTHING } }
             item { CategoryItem("Recently added", selected == ALL) { selected = ALL } }
             items((visibleCats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
@@ -209,14 +204,32 @@ private fun <T> VodBrowser(
                     modifier = Modifier.padding(10.dp))
             }
         }
-        Spacer(Modifier.width(24.dp))
+        }
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
+            val heading = when (selected) {
+                FEATURED -> "Featured"
+                CONTINUE -> "Continue watching"
+                WATCHLIST -> "Watchlist"
+                EVERYTHING -> if (isSeries) "All series" else "All movies"
+                ALL -> "Recently added"
+                FIND -> "Search results"
+                else -> visibleCats.firstOrNull { "${it.accountId}:${it.id}" == selected }?.name.orEmpty()
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(heading, color = C.Text, fontSize = 32.sp, fontFamily = serif, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (selected != FEATURED && selected != CONTINUE)
+                    CinemaAction("Sort  ·  ${SORTS.firstOrNull { it.first == sortId }?.second ?: "Provider order"} ▾") { sorting = true }
+                CinemaAction("Search") { searching = true }
+            }
             if (selected == FIND) {
                 SearchButton(query, "Search all titles in every category", onClick = { searching = true }, modifier = Modifier.focusRequester(searchBar))
                 Spacer(Modifier.height(10.dp))
             }
             if (selected == FEATURED && featured != null) {
-                featured()
+                androidx.compose.runtime.CompositionLocalProvider(LocalLandscape provides isSeries) { featured() }
             } else if (selected == CONTINUE) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(240.dp),
@@ -229,9 +242,9 @@ private fun <T> VodBrowser(
             } else if (ready == null) {
                 Text("Loading…", color = C.Muted, fontSize = 15.sp, modifier = Modifier.padding(12.dp))
             } else androidx.compose.runtime.key(section) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalPosterFill provides true) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPosterFill provides true, LocalLandscape provides (isSeries && selected != EVERYTHING)) {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
+                        columns = GridCells.Fixed(if (isSeries && selected != EVERYTHING) 3 else 5),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                         contentPadding = PaddingValues(12.dp, 10.dp, 12.dp, 60.dp),
@@ -589,7 +602,7 @@ private fun FeaturedSeries(series: List<Series>, onOpen: (Series) -> Unit) {
                     TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 12.dp)) {
                         items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
                             val sr = i.series ?: return@items
-                            PosterCard(i.t.title, i.t.poster ?: sr.cover, onClick = { onOpen(sr) },
+                            PosterCard(i.t.title, i.t.backdrop?.replace("/w1280/", "/w780/") ?: i.t.poster ?: sr.cover, onClick = { onOpen(sr) },
                                 onMenu = { TitleOptions.show(OptTarget(series = sr, tmdb = i.t)) },
                                 badge = i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
                                 meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull()).joinToString(" · "))

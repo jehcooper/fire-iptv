@@ -67,9 +67,9 @@ fun CategoryItem(
     val label = m?.groupValues?.get(1) ?: name
     val count = m?.groupValues?.get(2)
     FocusCard(onClick = onClick, onFocus = if (selectOnFocus) onClick else null, onMenu = onMenu, modifier = modifier.fillMaxWidth(), scaleOnFocus = 1.0f, shape = RoundedCornerShape(10.dp)) { f ->
-        Box(Modifier.matchParentSize().background(when { f -> C.Surface2; selected -> C.Accent.copy(alpha = 0.14f); else -> C.Bg }))
-        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = when { f -> C.Text; selected -> C.Accent; else -> C.Muted }, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Box(Modifier.matchParentSize().background(when { f -> C.Accent.copy(alpha = 0.13f); else -> C.Rail }))
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = when { f || selected -> C.Accent; else -> C.Muted }, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 fontWeight = if (selected || f) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
             if (count != null) Text(count, color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
         }
@@ -150,12 +150,16 @@ fun LiveScreen() {
 
     if (guide) {
         // Full-width TV guide; categories become a row of chips across the top.
-        Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 4.dp)) {
-            TvRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                item { Chip("☰ List view", false, onClick = { guide = false }) }
-                item { Chip("★ Favourites", selected == FAV, onClick = { selected = FAV }) }
+        Column(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("TV Guide", color = C.Text, fontSize = 29.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                modifier = Modifier.padding(end = 18.dp))
+            TvRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(6.dp)) {
+                item { CinemaAction("List view") { guide = false } }
+                item { CinemaAction("★ Favourites", selected == FAV) { selected = FAV } }
                 items((cats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
-                    Chip(catLabel(c), selected == "${c.accountId}:${c.id}", onClick = { selected = "${c.accountId}:${c.id}" })
+                    CinemaAction(catLabel(c), selected == "${c.accountId}:${c.id}") { selected = "${c.accountId}:${c.id}" }
+                }
                 }
             }
             if (list.isEmpty()) Text("No channels in this category.", color = C.Muted, modifier = Modifier.padding(16.dp))
