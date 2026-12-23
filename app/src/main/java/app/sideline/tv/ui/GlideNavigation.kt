@@ -72,9 +72,9 @@ internal fun inFeaturedGlide() = LocalRow.current?.featured == true
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun GlideRow(horizontalArrangement: Arrangement.Horizontal, contentPadding: PaddingValues,
-                      featured: Boolean = false, content: LazyListScope.() -> Unit) {
+                      featured: Boolean = false, initialIndex: Int = 0, content: LazyListScope.() -> Unit) {
     val normal = LocalBringIntoViewSpec.current
-    val state = rememberLazyListState()
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val enabled = glideEnabled()
     val geometry = remember(state, featured, enabled) { if (enabled) RowGeometry(state, featured) else null }
     val background = C.Bg

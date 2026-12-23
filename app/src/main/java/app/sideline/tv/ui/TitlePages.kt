@@ -1,6 +1,9 @@
 package app.sideline.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,7 +76,14 @@ import kotlinx.coroutines.withContext
 sealed class Page {
     /** [t] may be null for a library item we haven't matched to TMDB yet. */
     data class Title(val t: Discover.Title?, val movie: Movie? = null, val series: Series? = null) : Page()
-    data class Person(val id: String, val name: String, val photo: String?) : Page()
+    data class Person(val id: String, val name: String, val photo: String?) : Page() {
+        // Preserve this particular profile while a title is open above it.
+        var role = "All"
+        var order = "Featured"
+        var returnTo: String? = null
+        var credits: Map<String,List<Discover.Title>>? = null
+        var profile: TmdbApi.Profile? = null
+    }
     class Tags(val tags:List<TmdbApi.Keyword>): Page() { val options=androidx.compose.runtime.mutableStateMapOf<String,String>() }
     data class Browse(val title: String, val load: suspend () -> List<Discover.Title>) : Page()
 }
@@ -241,8 +251,8 @@ private fun TitlePage(page: Page.Title) {
     Box(Modifier.fillMaxSize()) {
         if (backdrop != null) {
             AsyncImage(model = backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.Bg.copy(alpha = 0.96f), 0.47f to C.Bg.copy(alpha = 0.69f), 1f to C.Bg.copy(alpha = 0.15f))))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.43f to C.Bg.copy(alpha = 0.36f), .76f to C.Bg.copy(alpha=.97f), 1f to C.Bg)))
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.Bg.copy(alpha = 0.96f), .47f to C.Bg.copy(alpha=.84f), .62f to C.Bg.copy(alpha=.54f), .82f to C.Bg.copy(alpha=.12f))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to C.Bg.copy(alpha=.55f), .17f to Color.Transparent, .43f to C.Bg.copy(alpha=.4f), .65f to C.Bg.copy(alpha=.98f), 1f to C.Bg)))
         }
         LazyColumn(
             Modifier.fillMaxSize(), state = listState,
@@ -386,7 +396,7 @@ private fun TitlePage(page: Page.Title) {
                         if (traktHint.isNotBlank()) Text(traktHint, color = C.Gold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                     if (!isTv && poster != null) AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(width = 150.dp, height = 225.dp).clip(RoundedCornerShape(14.dp)))
+                        modifier = Modifier.size(width = 150.dp, height = 225.dp).clip(RoundedCornerShape(9.dp)).border(1.dp,C.Gold.copy(.64f),RoundedCornerShape(9.dp)))
                 }
             }
 
@@ -429,7 +439,7 @@ private fun TitlePage(page: Page.Title) {
             // ---- Cast ----
             val cast = if(!tabs || section=="Cast & Crew") (d?.cast.orEmpty().take(5)+d?.makers.orEmpty()+d?.cast.orEmpty().drop(5)).distinctBy {it.id} else emptyList()
             if(tabs && section=="Cast & Crew" && cast.isEmpty()) item {Text("No credits available",color=C.Muted)}
-            if (cast.isNotEmpty()) item(key = "cast") {
+            if (cast.isNotEmpty()) homeShelf(key = "cast") {
                 val castArea = remember { BringIntoViewRequester() }
                 var inCast by remember { mutableStateOf(false) }
                 var credit by remember { mutableStateOf("") }
@@ -450,9 +460,9 @@ private fun TitlePage(page: Page.Title) {
                     GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(8.dp)) {
                         items(cast.distinctBy { it.id + it.role }, key = { it.id + it.role }) { p ->
                             var active by remember { mutableStateOf(false) }
-                            Column(Modifier.width(129.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.width(135.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 FocusCard(onClick = { Pages.open(Page.Person(p.id, p.name, p.photo)) },
-                                    modifier = Modifier.size(96.dp).onFocusChanged { active = it.hasFocus }
+                                    modifier = Modifier.size(88.dp).border(1.dp,C.Gold.copy(.65f),CircleShape).onFocusChanged { active = it.hasFocus }
                                         .focusProperties { if (!isTv && info?.tags.isNullOrEmpty()) up = first.orDefault() },
                                     onFocus = { credit = listOf(p.name, p.role).filter { it.isNotBlank() }.joinToString("   ·   ") },
                                     shape = CircleShape, travelling = true, scaleOnFocus = 1.04f) {
@@ -462,7 +472,7 @@ private fun TitlePage(page: Page.Title) {
                                         modifier = Modifier.fillMaxSize())
                                 }
                                 Text(p.name, color = if (active) C.Gold else C.Text, fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 2, minLines = 2, lineHeight = 17.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 2, minLines = 2, lineHeight = 16.sp,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                     overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
                                 Text(p.role.ifBlank { " " }, color = C.Muted, fontSize = 13.sp, lineHeight = 16.sp,
@@ -490,9 +500,9 @@ private fun TitlePage(page: Page.Title) {
             // ---- More like this ----
             val more = if(!tabs || section=="More Like This") d?.more.orEmpty() else emptyList()
             if(tabs && section=="More Like This" && more.isEmpty()) item { Text("No recommendations available",color=C.Muted) }
-            if (more.isNotEmpty()) item(key = "more") {
+            if (more.isNotEmpty()) homeShelf(key = "more") {
                 Column {
-                    Text("More like this", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                    Text("More Like This", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
                     GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                         // ▲ from here goes straight up to the buttons (and the page scrolls to the top).
                         items((libraryFirst(more, index)).distinctBy { it.tmdbId }, key = { it.tmdbId }) { t ->
@@ -537,56 +547,119 @@ internal fun RateDialog(current: Int?, onPick: (Int) -> Unit, onDismiss: () -> U
 // Person and list pages
 // ------------------------------------------------------------------------------------------------
 
+internal fun profileStart(position: Int, count: Int) =
+    (position - 1).coerceIn(0, (count - 6).coerceAtLeast(0))
+
+// Put narrative credits ahead of talk shows and news appearances. Popular still
+// offers the original TMDB order, and neither list drops any appearances.
+internal fun featuredCredits(items: List<Discover.Title>) =
+    items.sortedBy { t -> t.isTv && t.genreIds.any { it == "10767" || it == "10763" } }
+
 @Composable
 private fun PersonPage(p: Page.Person) {
     val index = rememberLibraryIndex()
-    val credits by produceSafe<Map<String,List<Discover.Title>>?>(null,p.id) {value=TmdbApi.filmography(p.id)}
-    val profile by produceSafe<TmdbApi.Profile?>(null,p.id) {value=TmdbApi.personProfile(p.id)}
-    var role by remember {mutableStateOf("All")}
-    var order by remember {mutableStateOf("Popular")}
-    var read by remember {mutableStateOf(false)}
-    var choose by remember {mutableStateOf(false)}
-    var sort by remember {mutableStateOf(false)}
-    val bio=profile?.biography.orEmpty()
-    val first=remember {FocusRequester()}
-    SafeEffect(Unit) {delay(130);first.tryFocus()}
-    val roles=credits?.keys.orEmpty().toList().ifEmpty {listOf("All")}
-    if(choose) PickDialog("Filmography",roles.map {it to it},role,{role=it;choose=false},{choose=false})
-    if(sort) PickDialog("Sort",listOf("Popular","Newest","Rating","Library first").map {it to it},order,{order=it;sort=false},{sort=false})
-    if(read) SynopsisDialog(p.name,bio) {read=false}
-    val titles=remember(credits,role,order,index) {
-        val items=credits?.get(role).orEmpty()
+    val credits by produceSafe(p.credits,p.id) {
+        if (value == null) value = TmdbApi.filmography(p.id).also { if (it.isNotEmpty()) p.credits = it }
+    }
+    val profile by produceSafe(p.profile,p.id) {
+        if (value == null) value = TmdbApi.personProfile(p.id).also { p.profile = it }
+    }
+    var role by remember { mutableStateOf(p.role) }
+    var order by remember { mutableStateOf(p.order) }
+    var read by remember { mutableStateOf(false) }
+    var choose by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(false) }
+    val bio = profile?.biography.orEmpty()
+    val first = remember { FocusRequester() }
+    val restore = remember { p.returnTo }
+    val roles = credits?.keys.orEmpty().toList().ifEmpty { listOf("All") }
+    if (choose) PickDialog("Filmography",roles.map {it to it},role,{role=it; p.role=it; choose=false},{choose=false})
+    if (sort) PickDialog("Sort",listOf("Featured","Popular","Newest","Rating","Library first").map {it to it},
+        order,{order=it; p.order=it; sort=false},{sort=false})
+    if (read) SynopsisDialog(p.name,bio) { read=false }
+    val titles = remember(credits,role,order,index) {
+        val items = credits?.get(role).orEmpty()
         when(order) {
+            "Featured" -> featuredCredits(items)
             "Newest" -> items.sortedByDescending {it.year}
             "Rating" -> items.sortedByDescending {it.score}
             "Library first" -> libraryFirst(items,index)
             else -> items
         }
     }
-    Box(Modifier.fillMaxSize().background(Color(0xff08090d))) {
-        AsyncImage(profile?.portrait ?: p.photo,null,Modifier.align(Alignment.TopEnd).size(390.dp,330.dp),
-            contentScale=ContentScale.Crop,alignment=Alignment.TopCenter)
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(.52f to C.Bg,.81f to Color.Transparent))
-            .background(Brush.verticalGradient(.25f to Color.Transparent,.58f to C.Bg)))
-        Column(Modifier.fillMaxSize().padding(start=36.dp,end=36.dp,top=12.dp)) {
-            Masthead()
-            Text(p.name,Modifier.fillMaxWidth(.69f),fontSize=33.sp,color=C.Text,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-            Text(profile?.facts.orEmpty(),Modifier.fillMaxWidth(.68f),color=C.Gold,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-            Text(bio.replace('\n',' ').ifBlank {if(profile==null) "Loading biography…" else "Biography unavailable"},
-                Modifier.fillMaxWidth(.64f).height(76.dp).padding(vertical=8.dp),fontSize=15.sp,lineHeight=19.sp,color=C.Text,maxLines=3,overflow=TextOverflow.Ellipsis)
-            DetailAction(if(bio.isBlank()) "Back" else "Full biography   ›",false,{if(bio.isBlank()) Pages.back() else read=true},Modifier.focusRequester(first))
-            Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                SectionTitle("Filmography",Modifier.weight(1f))
+    val initial = remember { titles.indexOfFirst { it.tmdbId+it.isTv == restore } }
+    SafeEffect(Unit) { if (initial < 0) { delay(100); first.tryFocus() } }
+    val light = remember(credits) { featuredCredits(credits?.get("All").orEmpty()).firstOrNull { it.backdrop != null }?.backdrop }
+    Box(Modifier.fillMaxSize().background(C.Bg)) {
+        // Only use the film still as a wash. The actual portrait is fitted
+        // inside the header and never shares pixels with filters or posters.
+        AsyncImage(light,null,Modifier.fillMaxWidth().fillMaxHeight(.5f),contentScale=ContentScale.Crop,alpha=.32f)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(C.Bg,Color.Transparent)))
+            .background(Brush.verticalGradient(0f to Color.Transparent,.49f to C.Bg,1f to C.Bg)))
+        Column(Modifier.fillMaxSize().padding(horizontal=34.dp,vertical=10.dp)) {
+            Box(Modifier.fillMaxWidth().fillMaxHeight(.42f)) {
+                Column(Modifier.fillMaxSize()) {
+                    Masthead()
+                    Text(p.name,Modifier.fillMaxWidth(.69f),fontSize=32.sp,color=C.Text,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    val facts = remember(profile) {
+                        Regex("""[0-9]{4}-[0-9]{2}-[0-9]{2}""").replace(profile?.facts.orEmpty()) { prettyDate(it.value) }
+                    }
+                    Text(facts,Modifier.fillMaxWidth(.68f),color=C.Gold,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text(bio.replace('\n',' ').ifBlank {if(profile==null) "Loading biography…" else "Biography unavailable"},
+                        Modifier.fillMaxWidth(.66f).weight(1f).padding(vertical=7.dp),fontSize=15.sp,lineHeight=19.sp,color=C.Text,maxLines=3,overflow=TextOverflow.Ellipsis)
+                    DetailAction(if(bio.isBlank()) "Back" else "Full biography   ›",bio.isNotBlank(),
+                        {if(bio.isBlank()) Pages.back() else read=true},Modifier.focusRequester(first))
+                }
+                Box(Modifier.align(Alignment.CenterEnd).fillMaxWidth(.30f).fillMaxHeight().padding(end=65.dp),
+                    contentAlignment=Alignment.Center) {
+                    val portrait = profile?.portrait ?: p.photo
+                    if (portrait != null) AsyncImage(portrait,p.name,
+                        Modifier.fillMaxHeight().aspectRatio(2f/3f).clip(RoundedCornerShape(12.dp))
+                            .border(1.dp,C.Gold.copy(.52f),RoundedCornerShape(12.dp)), contentScale=ContentScale.Fit)
+                }
+            }
+            Row(Modifier.fillMaxWidth().height(44.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text("Filmography",Modifier.weight(1f),color=C.Text,fontSize=20.sp,fontWeight=FontWeight.Bold)
                 DetailAction("$role  ▾",false,{choose=true},compact=true)
                 DetailAction("$order  ▾",false,{sort=true},compact=true)
             }
             if(titles.isEmpty()) Text(if(credits==null) "Loading…" else "No credits available",color=C.Muted)
-            else androidx.compose.runtime.CompositionLocalProvider(LocalPosterFill provides true) {
-                key(role,order) {
-                    LazyVerticalGrid(GridCells.Fixed(6),horizontalArrangement=Arrangement.spacedBy(12.dp),
-                        contentPadding=PaddingValues(8.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                        items(titles,key={it.tmdbId+it.isTv}) { t -> TitlePoster(t,index) }
+            else key(role,order) {
+                val target = remember { FocusRequester() }
+                val start = remember { if (p.returnTo != null) initial.coerceIn(0,titles.lastIndex) else 0 }
+                var active by remember { mutableStateOf(start) }
+                SafeEffect(Unit) {
+                    if (p.returnTo != null) {
+                        p.returnTo=null
+                        androidx.compose.runtime.withFrameNanos { }
+                        if(!target.tryFocus()) first.tryFocus()
                     }
+                }
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    val w = (maxWidth - 78.dp) / 6
+                    val h = maxHeight - 18.dp
+                    GlideRow(Arrangement.spacedBy(12.dp),PaddingValues(9.dp),initialIndex=profileStart(start,titles.size)) {
+                        itemsIndexed(titles,key={_,t->t.tmdbId+t.isTv}) { n,t ->
+                            val movie=if(!t.isTv) index?.movie(t) else null
+                            val series=if(t.isTv) index?.series(t) else null
+                            FocusCard(onClick={p.returnTo=t.tmdbId+t.isTv; Pages.open(Page.Title(t,movie,series))},
+                                onMenu={TitleOptions.show(OptTarget(movie=movie,series=series,tmdb=t))},
+                                modifier=Modifier.size(w,h).then(if(n==start) Modifier.focusRequester(target) else Modifier),
+                                onFocus={active=n}, travelling=true,scaleOnFocus=1.03f,shape=RoundedCornerShape(8.dp)) {
+                                if(t.poster!=null) AsyncImage(t.poster,t.title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                                else Text(t.title,Modifier.align(Alignment.Center).padding(8.dp),color=C.Text,fontSize=14.sp)
+                                if(movie!=null || series!=null) Text("✓ In library",Modifier.align(Alignment.BottomStart).padding(6.dp)
+                                    .background(Color.Black.copy(.88f),RoundedCornerShape(5.dp)).padding(5.dp),fontSize=11.sp,color=C.Text)
+                            }
+                        }
+                    }
+                }
+                val current = titles[active.coerceIn(0,titles.lastIndex)]
+                Row(Modifier.fillMaxWidth().height(25.dp).padding(horizontal=9.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(listOfNotNull(current.title,current.year.takeIf {it.isNotBlank()},if(current.isTv) "Series" else "Movie",
+                        current.score?.let {"★ %.1f".format(it)}).joinToString("   ·   "),Modifier.weight(1f),
+                        color=C.Text,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text("  ${active+1} / ${titles.size}",fontSize=13.sp,color=C.Gold)
                 }
             }
         }

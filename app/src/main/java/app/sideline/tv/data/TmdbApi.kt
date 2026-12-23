@@ -58,7 +58,19 @@ object TmdbApi {
             ?: byCountry["CA"]?.takeIf { it.isNotBlank() }
             ?: byCountry.values.firstOrNull { it.isNotBlank() } ?: ""
 
-    /** Full details for one movie or show (one request). Null if TMDB can't be reached. */
+    private val featureLogos = java.util.concurrent.ConcurrentHashMap<String,String>()
+    private fun englishLogo(images: JsonObject?) = images?.get("logos").arr()?.mapNotNull { it.obj() }
+        ?.firstOrNull { it.s("iso_639_1") == "en" && it.s("file_path")?.endsWith(".png") == true }
+        ?.let { img(it.s("file_path"), "w500") }
+
+    suspend fun featureLogo(id: String): String? {
+        details["movie:$id"]?.let { return it.logo }
+        featureLogos[id]?.let { return it.ifBlank { null } }
+        val images = Tmdb.get("movie/$id/images",mapOf("include_image_language" to "en")) ?: return null
+        return englishLogo(images).also { featureLogos[id] = it.orEmpty() }
+    }
+
+    /** Full details for one movie or show. Null if TMDB cannot be reached. */
     suspend fun details(id: String, isTv: Boolean): Details? {
         val ck = (if (isTv) "tv:" else "movie:") + id
         details[ck]?.let { return it }
@@ -96,9 +108,7 @@ object TmdbApi {
                 runtime = runtime?.takeIf { it > 0 },
                 score = o.s("vote_average")?.toDoubleOrNull()?.takeIf { it > 0 },
                 poster = img(o.s("poster_path"), "w500"), backdrop = img(o.s("backdrop_path"), "w1280"),
-                logo = o["images"].obj()?.get("logos").arr()?.mapNotNull { it.obj() }
-                    ?.firstOrNull { it.s("iso_639_1") == "en" && it.s("file_path")?.endsWith(".png") == true }
-                    ?.let { img(it.s("file_path"), "w500") },
+                logo = englishLogo(o["images"].obj()),
                 tags = o["keywords"].obj()?.get(if (isTv) "results" else "keywords").arr()?.mapNotNull {
                     val k = it.obj() ?: return@mapNotNull null
                     Keyword(k.s("id") ?: return@mapNotNull null, k.s("name") ?: return@mapNotNull null)

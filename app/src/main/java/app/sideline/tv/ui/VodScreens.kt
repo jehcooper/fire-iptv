@@ -269,7 +269,13 @@ fun ProgressCard(p: ProgressEntry, onClick: () -> Unit, modifier: Modifier = Mod
     Column(modifier.width(if (compact) 215.dp else 250.dp)) {
         FocusCard(onClick = onClick, onMenu = { TitleOptions.show(OptTarget(progress = p)) }, scaleOnFocus = 1.04f, travelling = true, shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().height(if (compact) 115.dp else 141.dp).onFocusChanged { focused = it.hasFocus }) { _ ->
-            AsyncImage(model = art?.backdrop ?: p.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            val image = art?.backdrop ?: p.image
+            var unavailable by remember(image) { mutableStateOf(image.isNullOrBlank()) }
+            if (unavailable) Text(MovieInfoService.cleanTitle(p.title).first, color=C.Gold, fontSize=16.sp,
+                fontWeight=FontWeight.Bold, maxLines=3, overflow=TextOverflow.Ellipsis,
+                modifier=Modifier.align(Alignment.Center).padding(14.dp))
+            else AsyncImage(model=image, contentDescription=null,contentScale=ContentScale.Crop,
+                modifier=Modifier.fillMaxSize(),onError={unavailable=true})
             art?.score?.let {
                 Text("★ %.1f".format(it), color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(start = 6.dp, end = 6.dp, bottom = 10.dp)

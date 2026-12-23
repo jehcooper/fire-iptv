@@ -122,19 +122,21 @@ fun DiscoverScreen(goTo: (Tab) -> Unit) {
                 },
             )
         }
-        items((readyRows).distinctBy { it.title }, key = { it.title }) { row ->
-            Column(Modifier.padding(start = 48.dp)) {
-                SectionTitle(row.title)
-                TvRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 48.dp, bottom = 12.dp)) {
-                    items((row.items).distinctBy { it.t.tmdbId + it.t.isTv }, key = { it.t.tmdbId + it.t.isTv }) { i ->
-                        PosterCard(
-                            i.t.title, i.movie?.poster?.takeIf { i.t.poster == null } ?: i.t.poster,
-                            onClick = { open(i) },
-                            onMenu = { TitleOptions.show(OptTarget(movie = i.movie, series = i.series, tmdb = i.t)) },
-                            badge = i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
-                            meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull(),
-                                if (!i.playable) "Not in library" else null).joinToString(" · "),
-                        )
+        readyRows.distinctBy { it.title }.forEach { row ->
+            homeShelf("discover-"+row.title) {
+                Column(Modifier.padding(start = 28.dp,end=24.dp)) {
+                    SectionTitle(row.title)
+                    GlideRow(featured=true,horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(10.dp)) {
+                        items((row.items).distinctBy { it.t.tmdbId + it.t.isTv }, key = { it.t.tmdbId + it.t.isTv }) { i ->
+                            PosterCard(
+                                i.t.title, i.movie?.poster?.takeIf { i.t.poster == null } ?: i.t.poster,
+                                onClick = { open(i) },
+                                onMenu = { TitleOptions.show(OptTarget(movie = i.movie, series = i.series, tmdb = i.t)) },
+                                badge = i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
+                                meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull(),
+                                    if (!i.playable) "Not in library" else null).joinToString(" · "),
+                            )
+                        }
                     }
                 }
             }

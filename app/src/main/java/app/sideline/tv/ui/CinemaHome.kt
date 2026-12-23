@@ -92,9 +92,24 @@ internal fun CinemaFeature(local: List<Movie>, atTop: Boolean, customize: () -> 
         verticalArrangement = Arrangement.Center) {
         Text("FEATURED FILM", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 2.3.sp)
         Column(Modifier.arrive(pick.movie.key, 6f, 200)) {
-        Text(pick.title.uppercase(), fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
-            fontSize = if (pick.title.length > 21) 29.sp else 39.sp, color = C.Text,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(.66f))
+        // Leave the title slot unchanged while the logo loads or falls back.
+        key(pick.movie.key) {
+            val id = pick.info?.tmdbId
+            val logo by produceSafe<String?>(null,id,atTop) {
+                if (id != null && atTop && value == null) {
+                    delay(650)
+                    value = TmdbApi.featureLogo(id)
+                }
+            }
+            var loaded by remember { mutableStateOf(false) }
+            Box(Modifier.fillMaxWidth(.56f).height(78.dp).padding(vertical=4.dp),contentAlignment=Alignment.CenterStart) {
+                if (!loaded) Text(pick.title, fontWeight=FontWeight.Bold,
+                    fontSize=if(pick.title.length>21) 27.sp else 32.sp, lineHeight=34.sp,
+                    color=C.Text,maxLines=2,overflow=TextOverflow.Ellipsis)
+                if (logo!=null) AsyncImage(model=logo,contentDescription=pick.title,modifier=Modifier.fillMaxSize(),
+                    alignment=Alignment.CenterStart,contentScale=ContentScale.Fit,onSuccess={loaded=true},onError={loaded=false})
+            }
+        }
         Text(pick.caption(), color = C.Text, fontSize = 14.sp, maxLines = 1)
         val plot = pick.info?.overview.orEmpty()
         if (plot.isNotBlank()) Text(plot, color = C.Text, fontSize = 14.sp, lineHeight = 19.sp,

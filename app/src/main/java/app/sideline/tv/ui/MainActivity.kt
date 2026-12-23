@@ -116,8 +116,8 @@ private fun Root() {
             if (url != null) Box(Modifier.fillMaxSize()) {
                 coil.compose.AsyncImage(model = url, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     modifier = Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.4f to C.Bg.copy(alpha = 0.08f), 0.69f to C.Bg.copy(alpha = 0.98f), 1f to C.Bg)))
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.Bg.copy(alpha = 0.95f), 0.35f to C.Bg.copy(alpha = 0.6f), 0.7f to Color.Transparent)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to C.Bg.copy(alpha=.55f), .20f to Color.Transparent, .42f to C.Bg.copy(alpha=.24f), .66f to C.Bg.copy(alpha=.99f), 1f to C.Bg)))
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.Bg.copy(alpha = 0.95f), .39f to C.Bg.copy(alpha=.81f), .57f to C.Bg.copy(alpha=.52f), .81f to Color.Transparent)))
             }
         }
         Column(Modifier.fillMaxSize()) {
