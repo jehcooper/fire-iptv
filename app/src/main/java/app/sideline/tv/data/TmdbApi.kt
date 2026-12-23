@@ -221,6 +221,21 @@ object TmdbApi {
             ?.mapNotNull { Keyword(it.s("id") ?: return@mapNotNull null, it.s("name") ?: return@mapNotNull null) }?.take(8) ?: emptyList()
     } catch (e: Exception) { emptyList() }
 
+    data class Profile(val biography: String = "", val facts: String = "", val portrait: String? = null)
+
+    internal fun profileFrom(o: JsonObject): Profile {
+        val facts = listOfNotNull(o.s("known_for_department"),
+            o.s("birthday")?.let { "Born $it" }, o.s("place_of_birth"),
+            o.s("deathday")?.let { "Died $it" }).joinToString("  ·  ")
+        return Profile(o.s("biography")?.trim().orEmpty(), facts, img(o.s("profile_path"), "w185"))
+    }
+
+    suspend fun personProfile(id: String): Profile = try {
+        Tmdb.get("person/$id")?.let { profileFrom(it) } ?: Profile()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) { Profile() }
+
     /** Everything a person acted in or made, most popular first. */
     suspend fun personCredits(personId: String): List<Discover.Title> = try {
         val o = Tmdb.get("person/$personId/combined_credits")

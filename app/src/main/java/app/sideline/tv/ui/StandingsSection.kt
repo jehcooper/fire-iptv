@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.focus.FocusRequester
@@ -80,7 +80,7 @@ fun StandingsSection(games: List<Game>, favTeams: Set<String>, leagueOpts: Set<S
     if (cards.isEmpty()) return
     Column {
         SectionTitle("Standings · live")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
             items((cards).distinctBy { it.leagueId + it.name }, key = { it.leagueId + it.name }) { g -> StandingsCard(g, favIds) }
         }
     }
@@ -97,7 +97,7 @@ private fun StandingsCard(g: StandGroup, favIds: Set<String>) {
         val to = minOf(g.rows.size, from + 7)
         (to - 7).coerceAtLeast(0) until to
     }
-    FocusCard(onClick = { open = true }, modifier = Modifier.width(340.dp), scaleOnFocus = 1.02f) { focused ->
+    FocusCard(onClick = { open = true }, modifier = Modifier.width(340.dp).height(246.dp), travelling = true, scaleOnFocus = 1.02f) { focused ->
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(l?.tag ?: "", color = C.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)

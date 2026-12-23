@@ -83,7 +83,7 @@ internal fun CinemaFeature(local: List<Movie>, atTop: Boolean, customize: () -> 
     fun advance(delta: Int) {
         selected = picks[(current + delta + picks.size) % picks.size].movie.key
     }
-    Column(Modifier.fillMaxWidth().heightIn(min = 235.dp).padding(start = 5.dp, top = 12.dp, bottom = 12.dp)
+    Column(Modifier.fillMaxWidth().height(272.dp).padding(start = 5.dp, top = 12.dp, bottom = 12.dp)
         .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) interaction++
             if (it.key == Key.Menu) {
                 if (it.type == KeyEventType.KeyUp) customize()

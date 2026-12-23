@@ -93,8 +93,6 @@ fun LiveScreen() {
     val recentRaw by prefs.recentChannels.collectAsState()
     // Game/event channels ("NHL 07: Oilers at Lightning") are left out: they're useless once the game ends.
     val recent = remember(recentRaw, channels) { recentRaw.filter { k -> repo.channel(k)?.let { !isEventChannel(it.baseName) } ?: false } }
-    val accounts by prefs.accounts.collectAsState()
-    val multiAccount = remember(cats) { cats.map { it.accountId }.distinct().size > 1 }
 
     // Opens on Favourites every time you come to Live TV.
     var selected by remember { mutableStateOf(if (favs.isNotEmpty()) FAV else "") }
@@ -147,8 +145,7 @@ fun LiveScreen() {
     }
 
     fun catLabel(c: app.sideline.tv.data.Category): String {
-        val prefix = if (multiAccount) (accounts.firstOrNull { it.id == c.accountId }?.name?.take(10)?.plus(" · ") ?: "") else ""
-        return "$prefix${c.name}  (${counts["${c.accountId}:${c.id}"] ?: 0})"
+        return "${c.name}  (${counts["${c.accountId}:${c.id}"] ?: 0})"
     }
 
     if (guide) {

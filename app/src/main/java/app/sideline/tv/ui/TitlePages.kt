@@ -534,7 +534,10 @@ internal fun RateDialog(current: Int?, onPick: (Int) -> Unit, onDismiss: () -> U
 private fun PersonPage(p: Page.Person) {
     val index = rememberLibraryIndex()
     val credits by produceSafe<List<Discover.Title>?>(null, p.id) { value = TmdbApi.personCredits(p.id) }
-    GridPage(p.name, "Movies and series with ${p.name}", p.photo, credits, index)
+    // Keep credits usable even when the biography endpoint is slow or unavailable.
+    val profile by produceSafe<TmdbApi.Profile?>(null, p.id) { value = TmdbApi.personProfile(p.id) }
+    GridPage(p.name, "Movies and series with ${p.name}", p.photo ?: profile?.portrait, credits, index,
+        person = true, profile = profile)
 }
 
 @Composable
@@ -545,20 +548,46 @@ private fun BrowsePage(p: Page.Browse) {
 }
 
 @Composable
-private fun GridPage(title: String, subtitle: String, photo: String?, list: List<Discover.Title>?, index: Discover.Index?) {
+private fun GridPage(title: String, subtitle: String, photo: String?, list: List<Discover.Title>?, index: Discover.Index?,
+                     person: Boolean = false, profile: TmdbApi.Profile? = null) {
+    var reading by remember(title) { mutableStateOf(false) }
+    val bio = profile?.biography.orEmpty()
+    if (reading) SynopsisDialog(title, bio) { reading = false }
+    val bioTarget = remember { FocusRequester() }
+    SafeEffect(bio, list?.isEmpty()) {
+        if (bio.isNotEmpty() && list?.isEmpty() == true) bioTarget.tryFocus()
+    }
+
+    var bioFocused by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     val sorted = remember(list, index) { list?.let { libraryFirst(it, index) } }
-    SafeEffect(sorted?.isNotEmpty()) { if (sorted?.isNotEmpty() == true) { delay(250); try { first.requestFocus() } catch (_: Exception) {} } }
+    SafeEffect(sorted?.isNotEmpty()) { if (sorted?.isNotEmpty() == true) { delay(250); try { if (!reading && !bioFocused) first.requestFocus() } catch (_: Exception) {} } }
     Column(Modifier.fillMaxSize().padding(start = 64.dp, end = 48.dp, top = 36.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = if (person) Modifier.fillMaxWidth().height(140.dp) else Modifier,
+            verticalAlignment = Alignment.CenterVertically) {
             if (photo != null) {
                 AsyncImage(model = photo, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(72.dp).clip(CircleShape).border(2.dp, C.Accent, CircleShape))
+                    modifier = Modifier.size(if (person) 100.dp else 72.dp).clip(CircleShape).border(2.dp, C.Accent, CircleShape))
                 Spacer(Modifier.width(18.dp))
             }
             Column {
-                Text(title, color = C.Text, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-                Text(subtitle, color = C.Muted, fontSize = 14.sp)
+                Text(title, color = C.Text, fontSize = if (person) 27.sp else 32.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = if (person) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                Text(profile?.facts?.takeIf { it.isNotEmpty() } ?: subtitle, color = C.Muted, fontSize = 14.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (person) {
+                    Spacer(Modifier.height(5.dp))
+                    Text(when {
+                        profile == null -> "Loading biography…"
+                        bio.isEmpty() -> "Biography unavailable"
+                        else -> bio.replace('\n', ' ')
+                    }, color = C.Text, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (bio.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        DetailAction("Full biography", false, { reading = true },
+                            Modifier.focusRequester(bioTarget).onFocusChanged { bioFocused = it.hasFocus }, compact = true)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
