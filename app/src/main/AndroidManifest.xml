@@ -9,6 +9,13 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <queries>
+        <package android:name="com.netflix.ninja" />
+        <package android:name="com.disney.disneyplus" />
+        <package android:name="com.amazon.avod" />
+        <package android:name="com.apple.atve.amazon.appletv" />
+        <package android:name="ca.bellmedia.cravetv" />
+    </queries>
     <application
         android:name=".SidelineApp"
         android:allowBackup="true"

@@ -27,6 +27,6 @@ class HomeShelfTest {
         val result = TmdbApi.profileFrom(full)
         assertEquals("Actor and writer.", result.biography)
         assertEquals("Acting", result.facts)
-        assertTrue(result.portrait!!.endsWith("/w185/portrait.jpg"))
+        assertTrue(result.portrait!!.endsWith("/h632/portrait.jpg"))
     }
 }

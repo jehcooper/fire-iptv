@@ -36,7 +36,7 @@ object Omdb {
         return rating
     }
 
-    data class Scores(val imdb: String?, val rottenTomatoes: String?, val metacritic: String?) {
+    data class Scores(val imdb: String?, val rottenTomatoes: String?, val metacritic: String?, val awards: String? = null) {
         val isEmpty get() = imdb == null && rottenTomatoes == null && metacritic == null
     }
 
@@ -44,7 +44,7 @@ object Omdb {
     suspend fun scores(imdbId: String): Scores? {
         if (!configured) return null
         val k = "scores|$imdbId"
-        fun decode(v: String) = v.split(';').map { it.ifBlank { null } }.let { Scores(it.getOrNull(0), it.getOrNull(1), it.getOrNull(2)) }
+        fun decode(v: String) = v.split(';').map { it.ifBlank { null } }.let { Scores(it.getOrNull(0), it.getOrNull(1), it.getOrNull(2), it.getOrNull(3)) }
         sp.getString(k, null)?.let { v ->
             val at = v.substringAfterLast('|').toLongOrNull() ?: 0L
             if (System.currentTimeMillis() - at < WEEK) return decode(v.substringBeforeLast('|'))
@@ -64,8 +64,8 @@ object Omdb {
                         val imdb = o.s("imdbRating")?.takeIf { it != "N/A" } ?: src("Internet Movie")?.substringBefore('/')
                         val rt = src("Rotten")
                         val mc = o.s("Metascore")?.takeIf { it != "N/A" } ?: src("Metacritic")?.substringBefore('/')
-                        val sc = Scores(imdb, rt, mc)
-                        sp.edit().putString(k, listOf(imdb ?: "", rt ?: "", mc ?: "").joinToString(";") + "|" + System.currentTimeMillis()).apply()
+                        val sc = Scores(imdb, rt, mc, o.s("Awards")?.takeUnless { it == "N/A" })
+                        sp.edit().putString(k, listOf(imdb ?: "", rt ?: "", mc ?: "", sc.awards ?: "").joinToString(";") + "|" + System.currentTimeMillis()).apply()
                         sc
                     }
                 } catch (e: Exception) { null }

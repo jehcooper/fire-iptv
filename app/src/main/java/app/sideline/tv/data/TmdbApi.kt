@@ -16,6 +16,8 @@ object TmdbApi {
         val genres: List<Pair<String, String>>, val runtime: Int?, val score: Double?, val poster: String?, val backdrop: String?,
         val certification: String, val cast: List<Person>, val crew: String, val trailers: List<Video>,
         val more: List<Discover.Title>, val seasons: List<SeasonInfo>, val status: String, val network: String,
+        val logo: String? = null, val tags: List<Keyword> = emptyList(),
+        val makers: List<Person> = emptyList(), val studios: String = "", val countries: String = "",
         val imdbId: String? = null,
         /** Film series this movie belongs to (TMDB collection id, name). */
         val collection: Pair<String, String>? = null,
@@ -63,7 +65,7 @@ object TmdbApi {
         return try {
             val extra = if (isTv) "credits,videos,recommendations,similar,content_ratings,aggregate_credits,external_ids"
                 else "credits,videos,recommendations,similar,release_dates"
-            val o = Tmdb.get((if (isTv) "tv/" else "movie/") + id, mapOf("append_to_response" to extra, "include_video_language" to "en,null"))
+            val o = Tmdb.get((if (isTv) "tv/" else "movie/") + id, mapOf("append_to_response" to "$extra,keywords,images", "include_image_language" to "en,null", "include_video_language" to "en,null"))
                 ?: return null
             val cert = if (isTv) pick(o["content_ratings"].obj()?.get("results").arr()?.mapNotNull { it.obj() }
                     ?.associate { (it.s("iso_3166_1") ?: "") to (it.s("rating") ?: "") } ?: emptyMap())
@@ -94,6 +96,21 @@ object TmdbApi {
                 runtime = runtime?.takeIf { it > 0 },
                 score = o.s("vote_average")?.toDoubleOrNull()?.takeIf { it > 0 },
                 poster = img(o.s("poster_path"), "w500"), backdrop = img(o.s("backdrop_path"), "w1280"),
+                logo = o["images"].obj()?.get("logos").arr()?.mapNotNull { it.obj() }
+                    ?.firstOrNull { it.s("iso_639_1") == "en" && it.s("file_path")?.endsWith(".png") == true }
+                    ?.let { img(it.s("file_path"), "w500") },
+                tags = o["keywords"].obj()?.get(if (isTv) "results" else "keywords").arr()?.mapNotNull {
+                    val k = it.obj() ?: return@mapNotNull null
+                    Keyword(k.s("id") ?: return@mapNotNull null, k.s("name") ?: return@mapNotNull null)
+                }.orEmpty().distinctBy { it.id },
+                makers = (o["created_by"].arr()?.mapNotNull { it.obj() }.orEmpty() + crewJson.filter {
+                    it.s("job") in listOf("Director","Screenplay","Writer","Original Music Composer")
+                }.sortedBy { it.s("job") != "Director" }).mapNotNull {
+                    Person(it.s("id") ?: return@mapNotNull null, it.s("name") ?: return@mapNotNull null,
+                        it.s("job") ?: "Creator", img(it.s("profile_path"), "w185"))
+                }.distinctBy { it.id to it.role },
+                studios = o["production_companies"].arr()?.mapNotNull { it.obj()?.s("name") }.orEmpty().joinToString(", "),
+                countries = o["production_countries"].arr()?.mapNotNull { it.obj()?.s("name") }.orEmpty().joinToString(", "),
                 certification = cert, cast = cast, crew = crew, trailers = videos,
                 more = (recs + sim).distinctBy { it.tmdbId }.filter { it.tmdbId != id }.take(30),
                 seasons = o["seasons"].arr()?.mapNotNull { it.obj() }?.mapNotNull { s ->
@@ -227,7 +244,7 @@ object TmdbApi {
         val facts = listOfNotNull(o.s("known_for_department"),
             o.s("birthday")?.let { "Born $it" }, o.s("place_of_birth"),
             o.s("deathday")?.let { "Died $it" }).joinToString("  ·  ")
-        return Profile(o.s("biography")?.trim().orEmpty(), facts, img(o.s("profile_path"), "w185"))
+        return Profile(o.s("biography")?.trim().orEmpty(), facts, img(o.s("profile_path"), "h632"))
     }
 
     suspend fun personProfile(id: String): Profile = try {
@@ -237,11 +254,19 @@ object TmdbApi {
     } catch (_: Exception) { Profile() }
 
     /** Everything a person acted in or made, most popular first. */
-    suspend fun personCredits(personId: String): List<Discover.Title> = try {
+    suspend fun personCredits(personId: String) = filmography(personId)["All"].orEmpty()
+    suspend fun filmography(personId: String): Map<String,List<Discover.Title>> = try {
         val o = Tmdb.get("person/$personId/combined_credits")
-        val all = (o?.get("cast").arr().orEmpty() + o?.get("crew").arr().orEmpty()).mapNotNull { it.obj()?.let { j -> title(j) } }
-        all.distinctBy { (if (it.isTv) "t" else "m") + it.tmdbId }.sortedByDescending { it.popularity }
-    } catch (e: Exception) { emptyList() }
+        val all = listOf("cast","crew").flatMap { group ->
+            o?.get(group).arr()?.mapNotNull {
+                val j = it.obj() ?: return@mapNotNull null
+                (if (group == "cast") "Acting" else j.s("department") ?: "Crew") to
+                    (title(j) ?: return@mapNotNull null)
+            }.orEmpty()
+        }.sortedByDescending { it.second.popularity }
+        (mapOf("All" to all.map { it.second }) + all.groupBy({ it.first }, { it.second }))
+            .mapValues { entry -> entry.value.distinctBy { it.isTv to it.tmdbId } }
+    } catch (_: Exception) { emptyMap() }
 
     /** Movie and TV genres (names from TMDB). */
     suspend fun genres(): List<Genre> {
@@ -262,11 +287,12 @@ object TmdbApi {
     }
 
     /** Popular titles in a genre or with a keyword (several pages). */
-    suspend fun discover(isTv: Boolean, genreId: String? = null, keywordId: String? = null, pages: Int = 3): List<Discover.Title> =
+    suspend fun discover(isTv: Boolean, genreId: String? = null, keywordId: String? = null, pages: Int = 3, filters: Map<String,String> = emptyMap()): List<Discover.Title> =
         (1..pages).flatMap { p ->
             try {
                 val params = buildMap {
                     put("sort_by", "popularity.desc"); put("page", "$p"); put("vote_count.gte", "20")
+                    putAll(filters)
                     genreId?.let { put("with_genres", it) }
                     keywordId?.let { put("with_keywords", it) }
                 }

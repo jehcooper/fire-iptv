@@ -80,6 +80,8 @@ fun SettingsScreen() {
     val osUser by prefs.osUser.collectAsState()
     var editOs by remember { mutableStateOf(false) }
     var manageCats by remember { mutableStateOf<String?>(null) }
+    var services by remember { mutableStateOf(false) }
+    if (services) ServiceSettings { services = false }
     var editTmdb by remember { mutableStateOf(false) }
     var editTraktId by remember { mutableStateOf(false) }
     var editTraktSecret by remember { mutableStateOf(false) }
@@ -282,6 +284,7 @@ fun SettingsScreen() {
         item {
             Column {
                 SectionTitle("Movie & series info")
+                Chip("Where to Watch · region and subscriptions", false, onClick = { services = true })
                 Text("Audience ratings (PG-13, TV-MA, 14A…) come from your provider when it has them. Otherwise they come from TMDB, " +
                     "which needs a free key. TMDB also fills in missing descriptions.", color = C.Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))

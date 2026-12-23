@@ -155,13 +155,7 @@ fun SearchScreen() {
                             r.genres.forEach { g -> GenreChip(g) }
                             r.keywords.forEach { k ->
                                 Chip("# ${k.name}", false, compact = true, onClick = {
-                                    Pages.open(Page.Browse("“${k.name}”") {
-                                        coroutineScope {
-                                            val m = async { TmdbApi.discover(false, keywordId = k.id, pages = 2) }
-                                            val t = async { TmdbApi.discover(true, keywordId = k.id, pages = 2) }
-                                            (m.await() + t.await()).sortedByDescending { it.popularity }
-                                        }
-                                    })
+                                    Pages.open(Page.Tags(listOf(k)))
                                 })
                             }
                         }

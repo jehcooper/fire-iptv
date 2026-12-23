@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun DetailAction(text: String, selected: Boolean, onClick: () -> Unit,
                           modifier: Modifier = Modifier, compact: Boolean = false) {
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(8.dp)
     val primary = selected && text.startsWith("▶")
     FocusCard(onClick, modifier, shape, travelling = true, scaleOnFocus = 1.025f) { focused ->
         val colour = when {

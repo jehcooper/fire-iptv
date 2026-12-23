@@ -326,7 +326,7 @@ private fun LoadingDialog() {
 
 /** Time in the top-right corner, as most TV interfaces show; updates once a minute. */
 @Composable
-private fun Clock() {
+internal fun Clock() {
     var now by androidx.compose.runtime.remember { mutableStateOf(System.currentTimeMillis()) }
     app.sideline.tv.ui.SafeEffect(Unit) {
         while (true) {
