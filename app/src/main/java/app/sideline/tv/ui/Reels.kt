@@ -33,13 +33,10 @@ private fun Reel.duration()=if(length>0) "%d:%02d".format(length/60,length%60) e
 internal suspend fun playReels(ctx:android.content.Context,items:List<Reel>) {
     val clip=items.firstOrNull() ?: return
     try {
-        if(clip.external()) {
-            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(clip.url)))
-            return
-        }
-        val source=if(clip.league=="nhl") ClipVideo.nhl(ctx,clip.nhl,clip.url) else ClipVideo.espn(clip.url)
+        val streams=if(clip.league=="nhl") emptyList() else Desk.resolve(clip)
+        val source=if(clip.league=="nhl") ClipVideo.nhl(ctx,clip.nhl,clip.url) else streams.firstOrNull()?.let { ClipVideo.espn(it) }
         if(source!=null) {
-            ClipPlayerActivity.start(ctx,source.url,clip.headline,source.hls,items.map { it.key })
+            ClipPlayerActivity.start(ctx,source.url,clip.headline,source.hls,items.map { it.key },streams.drop(1))
             return
         }
     } catch(e:CancellationException) { throw e } catch(_:Exception) {}
@@ -77,7 +74,7 @@ internal suspend fun playReels(ctx:android.content.Context,items:List<Reel>) {
     }
     TvDialog(close) {
         Box(Modifier.fillMaxSize().background(Night)) {
-            Stadium(Modifier.fillMaxWidth().height(165.dp))
+            Stadium(Modifier.fillMaxWidth().height(165.dp),current?.league)
             Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     ArenaText("Highlights Inbox",27)
@@ -111,14 +108,14 @@ internal suspend fun playReels(ctx:android.content.Context,items:List<Reel>) {
                     }
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(7.dp)) {
                         Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(9.dp)),contentAlignment=Alignment.Center) {
-                            Stadium(Modifier.matchParentSize())
+                            Stadium(Modifier.matchParentSize(),current.league)
                             AsyncImage(current.image,null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
                             ArenaText("▶",27,m=Modifier.background(Night.copy(.7f),RoundedCornerShape(36.dp)).padding(14.dp))
                         }
                         ArenaText(current.matchup,21)
                         ArenaText(Leagues.byId(current.league)?.name.orEmpty()+"  ·  "+current.headline,14,C.Muted,lines=2)
                         Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                            CinemaAction(if(busy) "Opening…" else if(current.external()) "Open source" else "▶ Watch clip",true){play(listOf(current))}
+                            CinemaAction(if(busy) "Opening…" else "▶ Watch clip",true){play(listOf(current))}
                             CinemaAction(if(current.saved) "Unsave" else "Save"){Desk.mark(current.key,true)}
                             if(current.external() && !current.seen) CinemaAction("Mark seen"){Desk.mark(current.key)}
                             games[current.game]?.let { g->CinemaAction("Game Centre"){centre=g} }
@@ -159,7 +156,7 @@ internal suspend fun playReels(ctx:android.content.Context,items:List<Reel>) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(if(companionMode) .39f else 1f)
                 .background(Night.copy(if(companionMode) (cfg["opacity"]?.toFloatOrNull() ?: 84f)/100f else 1f))
                 .onPreviewKeyEvent { e->if(companionMode && e.key==Key.Menu){if(e.type==KeyEventType.KeyUp) close();true} else false }) {
-                if(!companionMode) Stadium(Modifier.fillMaxWidth().height(200.dp))
+                if(!companionMode) Stadium(Modifier.fillMaxWidth().height(200.dp),g.leagueId)
                 Column(Modifier.fillMaxSize().padding(if(companionMode) 15.dp else 24.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     ArenaText(if(companionMode) "EMPIRE TV    /    Match Centre" else "Game Centre    ·    "+Leagues.byId(g.leagueId)?.name.orEmpty(),if(companionMode) 16 else 22,C.Gold)
                     Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {

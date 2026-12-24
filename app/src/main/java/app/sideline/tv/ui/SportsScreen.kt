@@ -63,6 +63,7 @@ import androidx.compose.foundation.layout.FlowRow
 import app.sideline.tv.sports.GameMatcher
 import app.sideline.tv.sports.Leagues
 import coil.compose.AsyncImage
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import app.sideline.tv.sports.SportsDesk as Desk
 import androidx.compose.ui.input.key.*
@@ -229,9 +230,42 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
         shownGames.sortedWith(compareBy<Game>({if(it.isLive) 0 else if(it.isFinal) 2 else 1},{it.id !in pinned},{!isMine(it)},{Desk.priority(it)},{if(it.isFinal) -it.startMillis else it.startMillis}))
     }
     val hero=priority.firstOrNull()
-    val groups=remember(priority,options,clips,favTeams,sport) {
+    val normalDashboard = !listMode && date.isEmpty() && stateF in listOf(StateFilter.ALL,StateFilter.UPCOMING) &&
+        favF != FavFilter.FOLLOWED && Desk.on("row:My teams")
+    var fixtures by remember(favTeams) { mutableStateOf<List<Game>>(emptyList()) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    SafeEffect(favTeams,normalDashboard) {
+        if (normalDashboard) while (true) {
+            val loaded = mutableListOf<Game>()
+            for (batch in favTeams.chunked(3)) {
+                kotlinx.coroutines.coroutineScope {
+                    batch.map { key -> async(Dispatchers.Default) { app.sideline.tv.sports.EspnClient.upcoming(key).sortedBy { it.startMillis }.take(3) } }
+                        .forEach { loaded.addAll(it.await()) }
+                }
+                fixtures = (loaded + fixtures).distinctBy { it.id }
+            }
+            fixtures = loaded.distinctBy { it.id }
+            repeat(5) { delay(60000L); now = System.currentTimeMillis() }
+        }
+    }
+    val groups=remember(priority,options,clips,favTeams,sport,fixtures,normalDashboard,now,confs,source) {
+        val mine = priority.filter { isMine(it) }
+        val myGames = if (!normalDashboard) mine else {
+            val league = Leagues.byId(sport)
+            val conference = confs.firstOrNull { Leagues.conferenceLeague(it).id == sport }
+            val known = source.values.flatten().associateBy { it.id }
+            val future = (known.values.filter { isMine(it) } + fixtures.map { known[it.id] ?: it }).filter { game ->
+                game.state == "pre" && !game.scheduleException() && game.startMillis > now &&
+                    (game.startMillis-now <= 14L*86400000L || fixtures.any { it.id == game.id }) &&
+                    (sport == "all" || sport == game.leagueId ||
+                        (league?.baseId == game.leagueId && conference?.teams?.any { t -> game.competitors.any { it.id==t.id } } == true))
+            }.sortedBy { it.startMillis }
+            val next = favTeams.mapNotNull { team -> future.firstOrNull { team in Desk.keys(it) } }
+                .distinctBy { it.id }.sortedWith(compareBy({Desk.priority(it)}, {it.startMillis}))
+            mine.filter { it.isLive } + next + mine.filter { it.isFinal }
+        }
         Desk.order().filter { Desk.on("row:"+it) }.map { title->title to when(title){
-            "My teams" -> priority.filter { isMine(it) }
+            "My teams" -> myGames
             "Live now" -> priority.filter { it.isLive }
             "Starting soon" -> priority.filter { it.state=="pre" }
             "Recent results" -> priority.filter { it.isFinal }
@@ -296,7 +330,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
         val t = tables
         if (t != null) {
             TablesView(t, remember(favTeams) { favTeams.map { it.substringAfter('|') }.toSet() })
-        } else if (shownGames.isEmpty()) {
+        } else if (shownGames.isEmpty() && (listMode || groups.none { it.second.isNotEmpty() })) {
             EmptyState("No games here", if(watching && playable==null) "Checking your channels…" else if(date!="" && schedule==null) "Loading schedule…" else "Nothing matches these filters right now. Try “All games” or “All sports”.")
         } else if (!listMode) {
             androidx.compose.runtime.key(sport, stateF, favF) {

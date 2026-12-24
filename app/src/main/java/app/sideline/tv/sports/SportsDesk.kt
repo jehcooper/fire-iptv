@@ -11,7 +11,7 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class Reel(val key:String, val game:String, val league:String, val matchup:String,
     val headline:String, val image:String?, val url:String, val nhl:String?=null,
-    val teams:List<String> = emptyList(), val length:Int=0, val seen:Boolean=false, val saved:Boolean=false, val at:Long=System.currentTimeMillis())
+    val teams:List<String> = emptyList(), val length:Int=0, val seen:Boolean=false, val saved:Boolean=false, val at:Long=System.currentTimeMillis(), val streams:List<String> = emptyList())
 
 /** No IPTV calls. Poll for published media separately, with a bounded, fair retry queue. */
 object SportsDesk {
@@ -33,8 +33,16 @@ object SportsDesk {
     @Synchronized fun update(list:List<Reel>, replace:Boolean=false):List<Reel> {
         val old=clips.value
         val fresh=list.distinctBy { it.key }.filter { r -> old.none { it.key==r.key } }
-        if(fresh.isEmpty() && !replace) return emptyList()
-        val merged=(fresh+old.map { r -> if(replace) list.find { it.key==r.key } ?: r else r })
+        val merged=fresh+old.map { r ->
+            val newer=list.find { it.key==r.key }
+            when {
+                newer==null -> r
+                replace -> newer
+                newer.streams.isNotEmpty() -> r.copy(url=newer.url,streams=newer.streams)
+                else -> r
+            }
+        }
+        if(merged==old) return emptyList()
         val keep=merged.filter { it.saved } + merged.filterNot { it.saved }.take(120)
         clips.value=keep.sortedByDescending { it.at }
         store.edit().putString("clips",Json.encodeToString(clips.value)).apply()
@@ -77,15 +85,37 @@ object SportsDesk {
             val url=c.url ?: return@mapNotNull null
             Reel(g.id+":"+(c.nhlId ?: url),g.id,g.leagueId,matchup,c.line,g.home?.logo,url,c.nhlId)
         }
-        val root=Net.getJson("https://site.api.espn.com/apis/site/v2/sports/$path/summary?event="+g.id).obj()
+        return espn(path,g.id,g.leagueId,matchup,g.away?.logo)
+    }
+
+    suspend fun resolve(r:Reel):List<String> {
+        val path=Leagues.byId(r.league)?.path ?: return emptyList()
+        val current=clips.value.find { it.key==r.key } ?: r
+        val cached=current.streams.ifEmpty { media(listOf(current.url)) }
+        if(cached.isNotEmpty() && System.currentTimeMillis()-current.at < 1800000L) return cached
+        return try {
+            val rows=espn(path,r.game,r.league,r.matchup,r.image)
+            val match=rows.find { it.key==r.key } ?: rows.singleOrNull { it.headline==r.headline }
+            match?.streams.orEmpty().ifEmpty { cached }
+        } catch(e:CancellationException){ throw e } catch(_:Exception){ cached }
+    }
+
+    internal fun media(urls:List<String?>) = urls.filterNotNull().filter {
+        val file=it.substringBefore('?').substringBefore('#').lowercase()
+        file.startsWith("https://") && (file.endsWith(".mp4") || file.endsWith(".m3u8"))
+    }.distinct().take(3)
+
+    private suspend fun espn(path:String,id:String,league:String,matchup:String,image:String?):List<Reel> {
+        val root=Net.getJson("https://site.api.espn.com/apis/site/v2/sports/$path/summary?event="+id).obj()
         return root?.get("videos").arr()?.mapNotNull { it.obj() }?.mapNotNull { v ->
             val links=v["links"].obj()
             val src=links?.get("source").obj()
             val web=links?.get("web").obj()?.s("href")
-            val media=src?.get("HLS").obj()?.s("href") ?: src?.get("HD").obj()?.s("href") ?: src?.s("href")
-            val url=(if(Recaps.country()=="US") media ?: web else web)?.takeIf { it.startsWith("https://") } ?: return@mapNotNull null
-            Reel(g.id+":"+(v.s("id") ?: url.substringBefore("?")),g.id,g.leagueId,matchup,
-                v.s("headline") ?: return@mapNotNull null,v.s("thumbnail") ?: g.away?.logo,url,length=v.s("duration")?.toIntOrNull() ?: 0)
+            val streams=media(listOf(src?.get("HLS").obj()?.s("href"),src?.get("HD").obj()?.s("href"),
+                src?.s("href"),src?.get("SD").obj()?.s("href"),src?.get("HLS").obj()?.get("HD").obj()?.s("href")))
+            val url=streams.firstOrNull() ?: web?.takeIf { it.startsWith("https://") } ?: return@mapNotNull null
+            Reel(id+":"+(v.s("id") ?: web ?: url.substringBefore("?")),id,league,matchup,
+                v.s("headline") ?: return@mapNotNull null,v.s("thumbnail") ?: image,url,length=v.s("duration")?.toIntOrNull() ?: 0,streams=streams)
         }.orEmpty()
     }
 }

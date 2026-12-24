@@ -40,9 +40,9 @@ import app.sideline.tv.data.Net
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class ClipPlayerActivity : Activity() {
     companion object {
-        fun start(ctx: Context, url: String, title: String, hls: Boolean, keys:List<String> = emptyList()) {
+        fun start(ctx: Context, url: String, title: String, hls: Boolean, keys:List<String> = emptyList(), alternatives:List<String> = emptyList()) {
             ctx.startActivity(Intent(ctx, ClipPlayerActivity::class.java)
-                .putStringArrayListExtra("reels",ArrayList(keys)).putExtra("url", url).putExtra("title", title).putExtra("hls", hls))
+                .putStringArrayListExtra("alternatives",ArrayList(alternatives)).putStringArrayListExtra("reels",ArrayList(keys)).putExtra("url", url).putExtra("title", title).putExtra("hls", hls))
         }
     }
 
@@ -86,8 +86,28 @@ class ClipPlayerActivity : Activity() {
         }.build()
         metrics = Diagnostics.Monitor(p).also { it.begin("Clip") }
         p.setMediaItem(item)
+        val remaining=intent.getStringArrayListExtra("alternatives").orEmpty().iterator()
+        fun advance() {
+            if(isFinishing || isDestroyed) return
+            if (!remaining.hasNext()) {
+                Toast.makeText(this,"Clip unavailable. Select it again to retry.",Toast.LENGTH_LONG).show()
+                finish()
+                return
+            }
+            val next=remaining.next()
+            val position=p.currentPosition.coerceAtLeast(0)
+            gotPicture=false
+            p.setMediaItem(MediaItem.Builder().setUri(next).apply {
+                if(next.substringBefore("?").endsWith(".m3u8",true)) setMimeType(MimeTypes.APPLICATION_M3U8)
+            }.build(), position)
+            p.prepare()
+        }
+        stalled=Runnable { if(p.playbackState==Player.STATE_BUFFERING && p.playWhenReady) advance() }
         p.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) {
+            override fun onPlaybackStateChanged(state: Int) {
+                root.removeCallbacks(stalled)
+                if(state==Player.STATE_BUFFERING) root.postDelayed(stalled,12000L)
+                if (state == Player.STATE_ENDED) {
                 val next=intent.getStringArrayListExtra("reels").orEmpty().drop(1)
                 if(next.isEmpty()) finish() else {
                     val byKey=app.sideline.tv.sports.SportsDesk.clips.value.associateBy { it.key }
@@ -108,8 +128,8 @@ class ClipPlayerActivity : Activity() {
                 if (isPlaying) schedulePictureCheck()
             }
             override fun onPlayerError(error: PlaybackException) {
-                Toast.makeText(this@ClipPlayerActivity, "This clip won't play here (${error.errorCodeName}).", Toast.LENGTH_LONG).show()
-                finish()
+                root.removeCallbacks(stalled)
+                root.post { if(player===p && p.playWhenReady) advance() }
             }
         })
         p.addAnalyticsListener(object : AnalyticsListener {
@@ -213,8 +233,10 @@ class ClipPlayerActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private var stalled=Runnable {}
     override fun onStop() {
         super.onStop()
+        if(::root.isInitialized) root.removeCallbacks(stalled)
         if (::view.isInitialized) view.removeCallbacks(pictureCheck)
         player?.pause()
     }

@@ -72,6 +72,43 @@ object EspnClient {
         }
     } catch (e: Exception) { emptyList() }
 
+    // A schedule contains the entire season. Keep the season boundary even when the
+    // scoreboard has already rolled over to an opener months away.
+    internal fun fixtures(league: League, root: JsonObject, now: Long): List<Game> {
+        val events = root["events"].arr().orEmpty().mapNotNull { it.obj() }
+        return events.groupBy { it["season"].obj()?.s("year") ?: root["season"].obj()?.s("year") }
+            .values.flatMap { season ->
+                val games = season.flatMap { parseEvent(league, it) }
+                val underway = games.any { it.isLive || (it.isFinal && it.startMillis in 1..now) }
+                games.filter { it.state == "pre" && !it.scheduleException() && it.startMillis > now &&
+                    (underway || it.startMillis - now <= 14L * 86400000L) }
+            }
+    }
+
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long,List<Game>>>()
+    internal suspend fun upcoming(key: String): List<Game> {
+        val league = Leagues.byId(key.substringBefore('|')) ?: return emptyList()
+        val team = key.substringAfter('|')
+        if (league.kind != LeagueKind.TEAM || team.toLongOrNull() == null) return emptyList()
+        val now = System.currentTimeMillis()
+        val cached = cache[key]
+        if (cached != null && now - cached.first in 0L until 300000L) return cached.second
+        return try {
+            val url = "$SITE/${league.path}/teams/$team/schedule"
+            val root = Net.getJson(url).obj() ?: return cached?.second.orEmpty()
+            val games = fixtures(league,root,now).ifEmpty {
+                val year = root["season"].obj()?.s("year")?.toIntOrNull()
+                if (year == null) emptyList() else {
+                    val next = Net.getJson("$url?season=${year+1}").obj()
+                    if (next == null) emptyList() else fixtures(league,next,now)
+                }
+            }
+            cache[key] = now to games
+            games
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+          catch (_: Exception) { cached?.takeIf { now-it.first < 3600000L }?.second.orEmpty() }
+    }
+
     private fun parseEvent(league: League, ev: JsonObject): List<Game> {
         val comps = (ev["competitions"].arr()?.mapNotNull { it.obj() } ?: emptyList()) +
             (ev["groupings"].arr()?.mapNotNull { it.obj() }?.flatMap { g ->
@@ -119,7 +156,7 @@ object EspnClient {
                 name = who?.s("displayName") ?: who?.s("fullName") ?: "",
                 shortName = team?.s("shortDisplayName") ?: athlete?.s("shortName") ?: who?.s("displayName") ?: "",
                 abbr = team?.s("abbreviation") ?: "",
-                logo = team?.s("logo") ?: athlete?.get("flag").obj()?.s("href"),
+                logo = team?.s("logo") ?: team?.get("logos").arr()?.firstOrNull().obj()?.s("href") ?: athlete?.get("flag").obj()?.s("href"),
                 color = team?.s("color"),
                 score = score,
                 home = cp.s("homeAway") == "home",

@@ -33,9 +33,22 @@ internal val Ice=Color(0xFF56E6E6)
         maxLines=lines,overflow=TextOverflow.Ellipsis)
 }
 
-@Composable internal fun Stadium(m:Modifier=Modifier) {
+@Composable internal fun Stadium(m:Modifier=Modifier,leagueId:String?=null) {
+    val league=leagueId?.let { Leagues.byId(it) }
+    val art=when(league?.baseId) {
+        "ncaaf" -> app.sideline.tv.R.drawable.venue_college
+        "nfl" -> app.sideline.tv.R.drawable.venue_nfl
+        "nba","wnba","ncaab" -> app.sideline.tv.R.drawable.venue_hoops
+        "nhl" -> app.sideline.tv.R.drawable.venue_rink
+        "mlb" -> app.sideline.tv.R.drawable.venue_diamond
+        "atp","wta" -> app.sideline.tv.R.drawable.venue_tennis
+        "pga" -> app.sideline.tv.R.drawable.venue_golf
+        "f1" -> app.sideline.tv.R.drawable.venue_track
+        "cricket" -> app.sideline.tv.R.drawable.venue_cricket
+        else -> if(league==null || league.path.startsWith("soccer/")) app.sideline.tv.R.drawable.arena else null
+    }
     Box(m.background(Night)) {
-        AsyncImage(app.sideline.tv.R.drawable.arena,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,alignment=Alignment.BottomCenter)
+        if(art!=null) AsyncImage(art,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,alignment=Alignment.BottomCenter)
         Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Night, Night.copy(.64f),Color.Transparent)))
             .background(Brush.verticalGradient(listOf(Color.Transparent,Night.copy(.12f),Night))))
     }
@@ -61,7 +74,7 @@ internal val Ice=Color(0xFF56E6E6)
     val inbox by Desk.clips.collectAsState()
     val n=inbox.count { it.game==game.id }
     Box(Modifier.fillMaxWidth().height(174.dp)) {
-        Stadium(Modifier.matchParentSize())
+        Stadium(Modifier.matchParentSize(),game.leagueId)
         Column(Modifier.padding(start=12.dp,top=6.dp).width(540.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 if(game.isLive) Pill("LIVE",C.Live,Color.White)

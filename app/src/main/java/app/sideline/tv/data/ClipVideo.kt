@@ -102,5 +102,5 @@ object ClipVideo {
     }
 
     /** A plain video file from an ESPN highlight link (MP4 or HLS). */
-    fun espn(url: String) = Src(url, url.contains(".m3u8"))
+    fun espn(url: String) = Src(url, url.substringBefore("?").endsWith(".m3u8",true))
 }
