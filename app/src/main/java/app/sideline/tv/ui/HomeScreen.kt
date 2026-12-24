@@ -171,7 +171,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
                             items((watchItems).distinctBy { (if (it is Movie) "m" else "s") + it.hashCode() }, key = { (if (it is Movie) "m" else "s") + it.hashCode() }) { x ->
                                 when (x) {
-                                    is Movie -> PosterCard(x.name, x.poster, onClick = { Pages.movie(x) }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = x)) })
+                                    is Movie -> PosterCard(x.name, x.poster, onClick = { Pages.movie(x) }, kind = "movie", playable = true, score = posterScore(null,x.rating), onMenu = { TitleOptions.show(OptTarget(movie = x)) })
                                     is Series -> PosterCard(x.name, x.cover, onClick = { Pages.series(x) }, kind = "series", onMenu = { TitleOptions.show(OptTarget(series = x)) })
                                 }
                             }
@@ -198,7 +198,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                     Column {
                         SectionTitle(shelf.label)
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
-                            items((latestMovies).distinctBy { it.key }, key = { it.key }) { m -> PosterCard(m.name, m.poster, onClick = { openMovie = m }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = m)) }) }
+                            items((latestMovies).distinctBy { it.key }, key = { it.key }) { m -> PosterCard(m.name, m.poster, onClick = { openMovie = m }, kind = "movie", playable = true, score = posterScore(null,m.rating), onMenu = { TitleOptions.show(OptTarget(movie = m)) }) }
                         }
                     }
                 }

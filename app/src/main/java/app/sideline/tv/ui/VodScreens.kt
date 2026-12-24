@@ -1,6 +1,8 @@
 package app.sideline.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -350,7 +352,7 @@ fun MoviesScreen() {
         ratingOf = { it.rating?.toDoubleOrNull()?.takeIf { r -> r > 0 } },
     ) { m ->
         val inList = "vod:${m.key}" in SidelineApp.prefs.watchlist.collectAsState().value
-        PosterCard(m.name, m.poster, onClick = { open = m }, badge = m.rating?.takeIf { it != "0" && it.isNotBlank() }?.let { "★ ${it.take(3)}" }, kind = "movie",
+        PosterCard(m.name, m.poster, onClick = { open = m }, playable = true, score = posterScore(null,m.rating), kind = "movie",
             onMenu = { TitleOptions.show(OptTarget(movie = m)) })
     }
     open?.let { MovieSheet(it) { open = null } }
@@ -385,10 +387,12 @@ fun MovieSheet(m: Movie, onDismiss: () -> Unit) {
     val i = info
     DetailSheet(i?.backdrop ?: m.poster, onDismiss) {
         Row {
-            AsyncImage(model = i?.poster ?: m.poster, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 180.dp, height = 270.dp))
+            Box(Modifier.size(180.dp,270.dp)) {
+                AsyncImage(i?.poster ?: m.poster,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                PosterRating(posterScore(null,m.rating),true,Modifier.align(Alignment.BottomEnd))
+            }
             Spacer(Modifier.width(28.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Text(i?.title ?: MovieInfoService.cleanTitle(m.name).first, color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                 if (i == null) {
                     Text("Looking up details…", color = C.Muted, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
@@ -397,8 +401,7 @@ fun MovieSheet(m: Movie, onDismiss: () -> Unit) {
                         if (i.certification.isNotBlank()) { RatingBadge(i.certification); Spacer(Modifier.width(10.dp)) }
                         if (i.metaLine.isNotBlank()) Text(i.metaLine, color = C.Accent, fontSize = 15.sp)
                     }
-                    Text(i.plot.ifBlank { "No description found for this title." }, color = C.Text, fontSize = 16.sp,
-                        maxLines = 9, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 14.dp))
+                    MovieSynopsis(i.plot.ifBlank { "No description found for this title." }, Modifier.padding(top=14.dp))
                     if (i.director.isNotBlank()) Text("Director: ${i.director}", color = C.Muted, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(top = 12.dp))
                     if (i.cast.isNotBlank()) Text("Cast: ${i.cast}", color = C.Muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (i.plotSource.isNotBlank()) Text(i.plotSource, color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
@@ -570,7 +573,7 @@ private fun FeaturedMovies(movies: List<Movie>, onOpen: (Movie) -> Unit) {
                                 val m = i.movie ?: return@items
                                 PosterCard(i.t.title, i.t.poster ?: m.poster, onClick = { onOpen(m) },
                                     onMenu = { TitleOptions.show(OptTarget(movie = m, tmdb = i.t)) },
-                                    badge = i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
+                                    playable = true, score = posterScore(i.t.score,m.rating),
                                     meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull()).joinToString(" · "))
                             }
                         }

@@ -48,10 +48,11 @@ internal fun FilmInfo(d:TmdbApi.Details,copy:String?,close:()->Unit) {
                     Text(if(d.isTv) "SERIES DETAILS" else "MOVIE DETAILS",color=C.Gold,fontSize=12.sp,letterSpacing=2.sp)
                     Text(d.title,color=C.Text,fontSize=31.sp,fontWeight=FontWeight.Bold)
                     Text(listOf(d.year,d.certification,d.runtime?.let {"$it min"}.orEmpty(),d.genres.joinToString {it.second}).filter {it.isNotBlank()}.joinToString("    "),color=C.Text,fontSize=15.sp)
-                    Text(d.overview,Modifier.fillMaxWidth(.66f).padding(vertical=9.dp),color=C.Text,fontSize=15.sp,lineHeight=20.sp,maxLines=5,overflow=TextOverflow.Ellipsis)
+                    if (!d.isTv) MovieSynopsis(d.overview,Modifier.fillMaxWidth(.76f).padding(vertical=9.dp))
+                    else Text(d.overview,Modifier.fillMaxWidth(.66f).padding(vertical=9.dp),color=C.Text,fontSize=15.sp,lineHeight=20.sp,maxLines=5,overflow=TextOverflow.Ellipsis)
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                         DetailAction("Back",false,close,Modifier.focusRequester(first),true)
-                        if(d.overview.isNotBlank()) DetailAction("Full synopsis",false,{synopsis=true},compact=true)
+                        if(d.isTv && d.overview.isNotBlank()) DetailAction("Full synopsis",false,{synopsis=true},compact=true)
                     }
                 }
                 item {
@@ -117,8 +118,10 @@ internal fun CollectionStrip(parts:List<Discover.Title>,index:Discover.Index?,cu
                 items(parts.distinctBy {it.tmdbId},key={it.tmdbId}) { t ->
                     FocusCard({if(t.tmdbId!=current) Pages.title(t)},Modifier.size(228.dp,128.dp),onFocus={pick=t},travelling=true) {
                         AsyncImage(t.backdrop ?: t.poster,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
-                        Text(when {t.tmdbId==current -> "Current film";index?.movie(t)!=null->"✓ In library";else->t.year},
-                            Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(.8f),RoundedCornerShape(5.dp)).padding(5.dp),color=C.Text,fontSize=12.sp)
+                        val movie = index?.movie(t)
+                        PosterRating(posterScore(t.score,movie?.rating), movie!=null, Modifier.align(Alignment.BottomEnd))
+                        if(t.tmdbId==current) Text("Current film",
+                            Modifier.align(Alignment.TopStart).padding(8.dp).background(Color.Black.copy(.8f),RoundedCornerShape(5.dp)).padding(5.dp),color=C.Text,fontSize=12.sp)
                     }
                 }
             }

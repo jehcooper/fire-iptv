@@ -163,8 +163,12 @@ fun TitleOptionsHost() {
     TvDialog({ close() }) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
             Row(Modifier.width(640.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(22.dp)) {
-                AsyncImage(model = details?.poster ?: t.tmdb?.poster ?: movie?.poster ?: series?.cover ?: p?.image, contentDescription = null,
-                    contentScale = ContentScale.Crop, modifier = Modifier.size(width = 120.dp, height = 180.dp).clip(RoundedCornerShape(10.dp)).background(C.Surface2))
+                Box(Modifier.size(120.dp,180.dp).clip(RoundedCornerShape(10.dp)).background(C.Surface2)) {
+                    AsyncImage(details?.poster ?: t.tmdb?.poster ?: movie?.poster ?: series?.cover ?: p?.image,null,
+                        Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                    if (movie!=null || t.tmdb?.isTv==false)
+                        PosterRating(posterScore(details?.score ?: t.tmdb?.score,movie?.rating),movie!=null,Modifier.align(Alignment.BottomEnd))
+                }
                 Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(name, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)

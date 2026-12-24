@@ -270,10 +270,11 @@ fun PosterCard(
     kind: String? = null,
     /** Line under the title; defaults to year · genre. */
     meta: String? = null,
+    playable: Boolean? = null, score: Double? = null,
 ) {
     // Every poster (grids and rows alike) is a clean picture with the title and year · genre underneath.
     if (!wide) {
-        GridPoster(title, image, onClick, if (LocalPosterFill.current) modifier else modifier.width(if (LocalLandscape.current) 222.dp else 150.dp), badge, onFocus, onMenu, badgeColor, kind, meta)
+        GridPoster(title, image, onClick, if (LocalPosterFill.current) modifier else modifier.width(if (LocalLandscape.current) 222.dp else 150.dp), badge, onFocus, onMenu, badgeColor, kind, meta, playable, score)
         return
     }
     val w = if (wide) 220.dp else 150.dp
@@ -304,7 +305,7 @@ private val RX_YEAR_IN_BRACKETS = Regex("\\((19|20)\\d{2}\\)")
 
 
 /**
- * Grid tile (Movies, Series, people and genre pages): a clean poster with nothing on it, and below it the
+ * Grid tile (Movies, Series, people and genre pages): a poster with a rating, and below it the
  * full title (never cut short; it wraps) and the rating · year. Library posters are swapped for TMDB's sharper
  * artwork when a match is found.
  */
@@ -312,7 +313,7 @@ private val RX_YEAR_IN_BRACKETS = Regex("\\((19|20)\\d{2}\\)")
 @Composable
 private fun GridPoster(
     title: String, image: String?, onClick: () -> Unit, modifier: Modifier, badge: String?,
-    onFocus: (() -> Unit)?, onMenu: (() -> Unit)?, badgeColor: Color, kind: String?, metaOverride: String? = null,
+    onFocus: (() -> Unit)?, onMenu: (() -> Unit)?, badgeColor: Color, kind: String?, metaOverride: String? = null, playable: Boolean?, score: Double?,
 ) {
     val clean = remember(title) { app.sideline.tv.data.MovieInfoService.cleanTitle(title) }
     val landscape = LocalLandscape.current
@@ -351,7 +352,8 @@ private fun GridPoster(
             AsyncImage(model = still ?: hq ?: image, contentDescription = name, placeholder = ColorPainter(C.Surface2),
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             // Rating in the bottom-right corner of the poster.
-            if (badge != null) Text(badge, color = if (badgeColor == C.Live) Color.White else C.Text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            if (playable != null) PosterRating(score, playable, Modifier.align(Alignment.BottomEnd))
+            else if (badge != null) Text(badge, color = if (badgeColor == C.Live) Color.White else C.Text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
                     .background(if (badgeColor == C.Live) C.Live else Color(0xE00B0D10), RoundedCornerShape(5.dp))
                     .padding(horizontal = 5.dp, vertical = 2.dp))

@@ -1,6 +1,7 @@
 package app.sideline.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -128,7 +129,7 @@ fun rememberLibraryIndex(): Discover.Index? {
     return idx
 }
 
-/** TMDB poster; titles you can play get a red ▶ badge. */
+/** TMDB poster; playable titles use the green rating badge. */
 @Composable
 fun TitlePoster(t: Discover.Title, index: Discover.Index?, modifier: Modifier = Modifier) {
     val m = if (!t.isTv) index?.movie(t) else null
@@ -139,8 +140,7 @@ fun TitlePoster(t: Discover.Title, index: Discover.Index?, modifier: Modifier = 
         onClick = { Pages.open(Page.Title(t, m, sr)) },
         onMenu = { TitleOptions.show(OptTarget(movie = m, series = sr, tmdb = t)) },
         modifier = modifier,
-        badge = if (inLib) "✓ In library" else t.score?.let { "★ %.1f".format(it) },
-        badgeColor = C.Accent, badgeTextColor = if (inLib) Color.White else C.OnAccent,
+        playable = inLib, score = posterScore(t.score, m?.rating ?: sr?.rating),
         meta = listOfNotNull(t.year.takeIf { it.isNotBlank() }, TmdbApi.genreNames(t).firstOrNull()).joinToString(" · "),
     )
 }
@@ -177,6 +177,11 @@ private fun TitlePage(page: Page.Title) {
     val d by produceSafe<TmdbApi.Details?>(null, tmdbId) { tmdbId?.let { value = TmdbApi.details(it, isTv) } }
     val lookedUp by produceSafe(false, tmdbId) { delay(if (tmdbId == null) 6000 else 12000); value = true }
 
+    val fallbackPlot by produceSafe<String?>(null, libMovie, lookedUp, d?.overview, page.t?.overview) {
+        if (libMovie != null && (lookedUp || d != null || !app.sideline.tv.data.Tmdb.configured) &&
+            d?.overview.isNullOrBlank() && page.t?.overview.isNullOrBlank())
+            value = MovieInfoService.get(libMovie)?.plot
+    }
     val title = d?.title ?: page.t?.title ?: (libMovie?.name ?: libSeries?.name)?.let { MovieInfoService.cleanTitle(it).first } ?: ""
     val backdrop = d?.backdrop ?: page.t?.backdrop
     val poster = d?.poster ?: page.t?.poster ?: libMovie?.poster ?: libSeries?.cover
@@ -242,7 +247,11 @@ private fun TitlePage(page: Page.Title) {
     SafeEffect(actionsFocused) {
         if (actionsFocused) {
             androidx.compose.runtime.withFrameNanos { }
-            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)
+            val layout = listState.layoutInfo
+            val header = layout.visibleItemsInfo.firstOrNull { it.key == "head" }
+            val brand = layout.visibleItemsInfo.firstOrNull { it.key == "brand" }
+            val fits = header != null && header.size + (brand?.size ?: 0) + layout.mainAxisItemSpacing <= layout.viewportEndOffset
+            if (fits && (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0))
                 listState.animateScrollToItem(0, 0)
         }
     }
@@ -295,9 +304,10 @@ private fun TitlePage(page: Page.Title) {
                                 sc.metacritic?.let { ScorePill("Metacritic", it, Color(0xFF66CC33), Color.Black) }
                             }
                         }
-                        val overview = d?.overview?.takeIf { it.isNotBlank() } ?: page.t?.overview?.takeIf { it.isNotBlank() } ?: libSeries?.plot
+                        val overview = d?.overview?.takeIf { it.isNotBlank() } ?: page.t?.overview?.takeIf { it.isNotBlank() } ?: libSeries?.plot ?: fallbackPlot
                         var clipped by remember(overview) { mutableStateOf(false) }
                         when {
+                            !isTv && !overview.isNullOrBlank() -> MovieSynopsis(overview,Modifier.padding(top=8.dp).fillMaxWidth(.85f))
                             overview != null -> Text(overview, color = C.Text, fontSize = 16.sp, lineHeight = 1.25.em, maxLines = 2,
                                 onTextLayout = { clipped = it.hasVisualOverflow },
                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp).fillMaxWidth(if(isTv) .63f else .79f))
@@ -390,13 +400,16 @@ private fun TitlePage(page: Page.Title) {
                                 val fav = fk in favs
                                 DetailAction(if (fav) "★ Favourite" else "☆ Favourite", fav, onClick = { prefs.toggleFavSeries(fk) })
                             }
-                            if (clipped && overview != null && info==null) DetailAction("Read more", false, { fullPlot = overview })
+                            if (isTv && clipped && overview != null && info==null) DetailAction("Read more", false, { fullPlot = overview })
                             if (firstKind == "back") DetailAction("Back", false, onClick = { Pages.back() }, modifier = fm("back"))
                         }
                         if (traktHint.isNotBlank()) Text(traktHint, color = C.Gold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                     }
-                    if (!isTv && poster != null) AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(width = 150.dp, height = 225.dp).clip(RoundedCornerShape(9.dp)).border(1.dp,C.Gold.copy(.64f),RoundedCornerShape(9.dp)))
+                    if (!isTv && poster != null) Box(Modifier.size(150.dp,225.dp).clip(RoundedCornerShape(9.dp))
+                        .border(1.dp,C.Gold.copy(.64f),RoundedCornerShape(9.dp))) {
+                        AsyncImage(poster,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                        PosterRating(posterScore(d?.score ?: page.t?.score,libMovie?.rating), libMovie!=null, Modifier.align(Alignment.BottomEnd))
+                    }
                 }
             }
 
@@ -590,6 +603,46 @@ internal fun profileRating(score: Double?, playable: Boolean): String {
     return (if (playable) "▶  " else "") + "★ " + value
 }
 
+// Long descriptions have inline focus stops so the remote can scroll back
+// through the whole plot, even when the action row is below the fold.
+internal fun synopsisParts(plot: String): List<String> {
+    if (plot.length <= 420) return listOf(plot)
+    val parts = mutableListOf<String>()
+    var start = 0
+    while (plot.length - start > 300) {
+        val end = plot.lastIndexOf(' ', start + 300).takeIf { it > start + 150 }?.plus(1) ?: start + 300
+        parts.add(plot.substring(start,end))
+        start = end
+    }
+    parts.add(plot.substring(start))
+    return parts
+}
+
+@Composable
+internal fun MovieSynopsis(plot: String, modifier: Modifier) {
+    val parts = remember(plot) { synopsisParts(plot) }
+    Column(modifier) {
+        parts.forEach { part ->
+            var focused by remember { mutableStateOf(false) }
+            val target = if (parts.size == 1) Modifier else Modifier
+                .onFocusChanged { focused = it.isFocused }.focusable()
+            Text(part, modifier=target, color=if(focused) C.Gold else C.Text, fontSize=16.sp, lineHeight=1.25.em)
+        }
+    }
+}
+
+internal fun posterScore(score: Double?, provider: String?): Double? =
+    score?.takeIf { it > 0 && it <= 10 } ?: provider?.trim()?.toDoubleOrNull()?.takeIf { it > 0 && it <= 10 }
+
+@Composable
+internal fun PosterRating(score: Double?, playable: Boolean, modifier: Modifier) {
+    Text(profileRating(score, playable),
+        modifier.padding(6.dp)
+            .background(if (playable) Color(0xff006449) else Color(0xec16191f), RoundedCornerShape(5.dp))
+            .padding(horizontal=7.dp, vertical=3.dp),
+        fontSize=13.sp, fontWeight=FontWeight.Bold, color=Color.White, maxLines=1)
+}
+
 @Composable
 private fun LibraryPoster(item: Discover.Item, modifier: Modifier,
                           onFocus: () -> Unit, beforeOpen: () -> Unit = {}) {
@@ -605,11 +658,7 @@ private fun LibraryPoster(item: Discover.Item, modifier: Modifier,
             contentScale=ContentScale.Crop, colorFilter=if(item.playable) null else muted,
             alpha=if(item.playable) 1f else .87f)
         else Text(t.title,Modifier.align(Alignment.Center).padding(8.dp),color=C.Text,fontSize=14.sp)
-        Text(profileRating(t.score,item.playable),
-            Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                .background(if(item.playable) Color(0xff006449) else Color(0xec16191f),RoundedCornerShape(5.dp))
-                .padding(horizontal=7.dp,vertical=3.dp),
-            fontSize=13.sp,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1)
+        PosterRating(posterScore(t.score, movie?.rating ?: series?.rating),item.playable,Modifier.align(Alignment.BottomEnd))
     }
 }
 

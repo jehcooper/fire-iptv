@@ -1,6 +1,8 @@
 package app.sideline.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -132,7 +134,7 @@ fun DiscoverScreen(goTo: (Tab) -> Unit) {
                                 i.t.title, i.movie?.poster?.takeIf { i.t.poster == null } ?: i.t.poster,
                                 onClick = { open(i) },
                                 onMenu = { TitleOptions.show(OptTarget(movie = i.movie, series = i.series, tmdb = i.t)) },
-                                badge = i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
+                                playable = i.playable, score = posterScore(i.t.score,i.movie?.rating ?: i.series?.rating),
                                 meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull(),
                                     if (!i.playable) "Not in library" else null).joinToString(" · "),
                             )
@@ -176,14 +178,16 @@ private fun NotInLibrarySheet(t: Discover.Title, onDismiss: () -> Unit) {
     TvDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.96f)), contentAlignment = Alignment.Center) {
             Row(Modifier.width(860.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(28.dp)) {
-                AsyncImage(model = t.poster, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(width = 180.dp, height = 270.dp).clip(RoundedCornerShape(10.dp)))
+                Box(Modifier.size(180.dp,270.dp).clip(RoundedCornerShape(10.dp))) {
+                    AsyncImage(t.poster,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                    PosterRating(t.score,false,Modifier.align(Alignment.BottomEnd))
+                }
                 Spacer(Modifier.width(24.dp))
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(t.title, color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                     Text(listOfNotNull(t.year.ifBlank { null }, t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) }, if (t.isTv) "Series" else "Movie")
                         .joinToString("  ·  "), color = C.Accent, fontSize = 14.sp)
-                    Text(t.overview, color = C.Text, fontSize = 15.sp, maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                    MovieSynopsis(t.overview, Modifier.padding(top = 10.dp))
                     Text("This title isn't in your movie or series library (or its name there is different).", color = C.Gold, fontSize = 14.sp,
                         modifier = Modifier.padding(top = 14.dp))
                     Spacer(Modifier.height(14.dp))
