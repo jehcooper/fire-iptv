@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Sports27Test {
+    @Test fun leagueMonitoringRequiresOptIn() {
+        assertFalse(SportsDesk.defaultOn("all"))
+        assertTrue(SportsDesk.defaultOn("team:epl|1"))
+        assertTrue(SportsDesk.defaultOn("game:fixture"))
+    }
+
     @Test fun openerWindowAndMidseasonBreak() {
         val league=Leagues.byId("nfl")!!
         val now=java.time.Instant.parse("2026-08-01T00:00:00Z").toEpochMilli()

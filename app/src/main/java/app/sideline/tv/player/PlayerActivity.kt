@@ -1401,7 +1401,6 @@ class PlayerActivity : ComponentActivity() {
     private fun GamesPanel() {
         val board by SidelineApp.scores.board.collectAsState()
         val pinned by prefs.pinnedGames.collectAsState()
-        val followed by prefs.followedGames.collectAsState()
         val first = remember { FocusRequester() }
         val soon = System.currentTimeMillis() + 3 * 3600_000L
         val games = board.values.flatten().distinctBy { it.id }
@@ -1434,7 +1433,7 @@ class PlayerActivity : ComponentActivity() {
                                     modifier = Modifier.padding(top = 8.dp))
                             }
                             items((list).distinctBy { "$heading-${it.id}" }, key = { "$heading-${it.id}" }) { g ->
-                                GameRow(g, pinned, followed, if (g.id == firstId) Modifier.focusRequester(first) else Modifier)
+                                GameRow(g, pinned, if (g.id == firstId) Modifier.focusRequester(first) else Modifier)
                             }
                         }
                     }
@@ -1517,7 +1516,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun GameRow(g: Game, pinned: Set<String>, followed: Set<String>, watchModifier: Modifier) {
+    private fun GameRow(g: Game, pinned: Set<String>, watchModifier: Modifier) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Surface.copy(alpha = app.sideline.tv.ui.LocalPanelAlpha.current)).padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (g.isLive) { Pill("LIVE", C.Live, Color.White); Spacer(Modifier.width(8.dp)) }
@@ -1530,7 +1529,8 @@ class PlayerActivity : ComponentActivity() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 Chip("▶ Watch", true, onClick = { watchGame(g) }, modifier = watchModifier)
                 Chip(if (g.id in pinned) "📌 Unpin" else "📌 Pin", g.id in pinned, onClick = { prefs.togglePin(g.id) })
-                Chip(if (g.id in followed) "🔔 On" else "🔕 Pop-ups", g.id in followed, onClick = { prefs.toggleFollow(g.id) })
+                val alerts = app.sideline.tv.ui.alertsEnabled(g)
+                Chip(if (alerts) "🔔 On" else "🔕 Pop-ups", alerts, onClick = { SidelineApp.scores.toggleAlerts(g) })
             }
         }
     }

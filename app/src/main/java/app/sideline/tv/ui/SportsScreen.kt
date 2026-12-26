@@ -559,7 +559,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
             }
         }
         if (!game.isFinal) {
-            item(key = "ch-title") { Text(if (game.isLive) "Other feeds  ·  OK to tune in" else "Possible channels  ·  OK opens live TV", color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            item(key = "ch-title") { Text(if (game.isLive) "All feeds  ·  OK to tune in" else "Possible channels  ·  OK opens live TV", color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
             when {
                 matches == null -> item(key = "ch-wait") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -828,7 +828,8 @@ internal fun GameReport(game: Game, onDismiss: () -> Unit) {
                 Spacer(Modifier.width(20.dp))
                 // Right: actions and channels showing it.
                 Column(Modifier.fillMaxWidth(0.38f)) {
-                    Chip(if (alertsEnabled(live)) "🔔 Pop-ups on" else "🔕 Pop-ups off", alertsEnabled(live),
+                    val alerting = alertsEnabled(live)
+                    Chip(if (alerting) "🔔 Pop-ups on" else "🔕 Pop-ups off", alerting,
                         onClick = { SidelineApp.scores.toggleAlerts(live) }, modifier = Modifier.focusRequester(first))
                     Spacer(Modifier.height(8.dp))
                     Chip(if (live.id in pinned) "📌 Pinned" else "📌 Pin score", live.id in pinned,

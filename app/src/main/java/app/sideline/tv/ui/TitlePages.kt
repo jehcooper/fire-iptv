@@ -153,7 +153,7 @@ fun libraryFirst(list: List<Discover.Title>, index: Discover.Index?): List<Disco
 // Title page
 // ------------------------------------------------------------------------------------------------
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun TitlePage(page: Page.Title) {
     val ctx = LocalContext.current
