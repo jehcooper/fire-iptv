@@ -78,14 +78,21 @@ class ScoreWatcher(private val prefs: Prefs) {
     val recentScoring: StateFlow<Map<String, Pair<String, Long>>> = _recentScoring
 
     fun isWatched(g: Game): Boolean {
+        if (!SportsDesk.on("game:"+g.id)) return false
+        if (g.id in prefs.followedGames.value) return true
         if (!SportsDesk.allowed(g)) return false
         if (SportsDesk.on("all")) return true
-        if (g.id in prefs.followedGames.value || g.id in prefs.pinnedGames.value) return true
         // Leagues you follow with "score pop-ups for all its games".
         if (prefs.leagueHas(g.leagueId, "popups")) return true
         if (!prefs.autoFollowTeams.value) return false
         val fav = prefs.favTeams.value
         return g.competitors.any { Leagues.teamKey(g.leagueId, it.id) in fav }
+    }
+
+    fun toggleAlerts(g: Game) {
+        val enabled = isWatched(g)
+        SportsDesk.set("game:"+g.id, if (enabled) "0" else "1")
+        if (enabled == (g.id in prefs.followedGames.value)) prefs.toggleFollow(g.id)
     }
 
     /** FBS conference list (with teams) — refreshed at most every 12 hours. */

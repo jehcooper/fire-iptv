@@ -187,10 +187,10 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
     FocusCard(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(50), scaleOnFocus = 1.08f) { f ->
         Box(
             Modifier
-                .background(if (selected) C.Accent.copy(alpha = if (f) 1f else 0.85f) else Color.Transparent)
+                .background(if (f) C.Accent else if (selected) C.Accent.copy(alpha=.13f) else Color.Transparent)
                 .padding(horizontal = if (compact) 13.dp else 18.dp, vertical = if (compact) 7.dp else 8.dp),
         ) {
-            Text(text, color = if (selected) C.OnAccent else C.Text, fontSize = if (compact) 14.sp else 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(text, color = if (f) C.OnAccent else if (selected) C.Gold else C.Text, fontSize = if (compact) 14.sp else 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         }
     }
 }
@@ -653,10 +653,18 @@ fun PairCodeHost() {
 internal fun CinemaAction(label: String, selected: Boolean = false, action: () -> Unit) {
     val shape = RoundedCornerShape(6.dp)
     FocusCard(onClick = action, shape = shape, scaleOnFocus = 1f) { focused ->
-        Text(label, color = if (selected) C.OnAccent else if (focused) C.Gold else C.Text,
+        Text(label, color = if (focused) C.OnAccent else if (selected) C.Gold else C.Text,
             maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-            modifier = Modifier.background(if (selected) C.Accent else C.Bg)
-                .border(1.dp, if (focused || selected) C.Accent else C.Muted.copy(alpha = .36f), shape)
+            modifier = Modifier.background(when {
+                    focused -> C.Accent
+                    selected -> C.Bg.copy(alpha=.95f)
+                    else -> C.Bg
+                })
+                .border(if (focused) 3.dp else 1.dp, when {
+                    focused -> Color.White
+                    selected -> C.Gold.copy(alpha=.65f)
+                    else -> C.Muted.copy(alpha=.36f)
+                }, shape)
                 .padding(horizontal = 11.dp, vertical = 6.dp))
     }
 }

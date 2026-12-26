@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
-/** One movie or episode you've started but not finished. */
+/** Queued episodes have no known duration until playback starts. */
 @Serializable
 data class ProgressEntry(
     /** "movie:acc:id" or "ep:acc:episodeId" — same key the player uses for resume positions. */
@@ -30,10 +30,43 @@ data class ProgressEntry(
     val episode: Int = 0,
     val plot: String? = null,
 ) {
+    val queued: Boolean get() = kind == "episode" && duration == 0L && position == 0L
     val fraction: Float get() = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
 
     fun toMovie() = Movie(accountId, streamId, title, image, "", ext, null)
     fun toEpisode() = Episode(accountId, episodeId, subtitle.substringAfter("· ", subtitle), season, episode, ext, image, plot)
+}
+
+internal fun episodeComplete(position: Long, duration: Long) =
+    duration > 0 && position > duration - minOf(300_000L, duration / 10)
+
+internal fun queuedEpisode(series: Series, e: Episode, time: Long) = ProgressEntry(
+    key = "ep:${e.accountId}:${e.id}", kind = "episode", accountId = e.accountId,
+    title = series.name, subtitle = "S${e.season} E${e.number} · ${e.title}",
+    image = series.cover ?: e.image, position = 0L, duration = 0L, updated = time,
+    ext = e.ext, seriesId = series.seriesId, episodeId = e.id, season = e.season,
+    episode = e.number, plot = e.plot
+)
+
+internal fun episodeTarget(episodes: List<Episode>, pending: ProgressEntry?, watched: (Episode) -> Boolean): Episode? {
+    val regular = episodes.filter { it.season > 0 }.sortedWith(compareBy({ it.season }, { it.number }))
+    val current = episodes.firstOrNull { it.id == pending?.episodeId && !watched(it) }
+    if (current != null) return current
+    val last = regular.indexOfLast(watched)
+    return regular.getOrNull(last + 1) ?: if (regular.isEmpty()) episodes.firstOrNull { !watched(it) } else null
+}
+
+internal fun progressAfter(list: List<ProgressEntry>, e: ProgressEntry, next: ProgressEntry?, finished: Boolean): List<ProgressEntry> {
+    val series = e.kind == "episode"
+    val rest = list.filterNot { it.key == e.key || (series && it.kind == "episode" &&
+        it.seriesId == e.seriesId && it.accountId == e.accountId) }
+    val keep = when {
+        finished -> next
+        e.position >= 60_000 -> e
+        series -> return list
+        else -> null
+    }
+    return if (keep == null) rest else (listOf(keep) + rest).take(40)
 }
 
 /** "Continue watching": newest first; one entry per movie and one per series (its latest episode). */
@@ -54,13 +87,19 @@ class WatchProgress(context: Context) {
         sp.edit().putString("list", json.encodeToString(ser, list)).apply()
     }
 
-    /** Record progress; finished (within 5 min of the end) or barely started (< 1 min) removes it. */
-    fun update(e: ProgressEntry) {
-        val rest = _entries.value.filter { it.key != e.key && !(e.kind == "episode" && it.kind == "episode" && it.seriesId == e.seriesId && it.accountId == e.accountId) }
-        val finished = e.duration > 0 && e.position > e.duration - 5 * 60_000
-        val barely = e.position < 60_000
+    fun update(e: ProgressEntry, next: ProgressEntry? = null) {
+        val finished = if (e.kind == "episode") episodeComplete(e.position, e.duration)
+            else e.duration > 0 && e.position > e.duration - 300_000L
         if (finished) markDone(e.key)
-        save(if (finished || barely) rest.filter { it.key != e.key } else (listOf(e) + rest).take(40))
+        val result = progressAfter(_entries.value, e, next, finished)
+        if (result != _entries.value) save(result)
+    }
+
+    // Restore an already-started series on first visit after upgrading, respecting dismissals.
+    fun restoreNext(series: Series, episode: Episode) {
+        val entry = queuedEpisode(series, episode, 0L)
+        if (_entries.value.any { it.kind == "episode" && it.accountId == series.accountId && it.seriesId == series.seriesId }) return
+        merge(entry)
     }
 
     fun remove(key: String) = save(_entries.value.filter { it.key != key })

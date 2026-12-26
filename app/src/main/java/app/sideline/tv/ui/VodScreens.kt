@@ -283,7 +283,7 @@ fun ProgressCard(p: ProgressEntry, onClick: () -> Unit, modifier: Modifier = Mod
                     modifier = Modifier.align(Alignment.BottomEnd).padding(start = 6.dp, end = 6.dp, bottom = 10.dp)
                         .background(Color(0xCC0B0D10), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
             }
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66000000))) {
+            if (!p.queued) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66000000))) {
                 Box(Modifier.fillMaxWidth(p.fraction).fillMaxHeight().background(C.Accent))
             }
         }
@@ -291,7 +291,7 @@ fun ProgressCard(p: ProgressEntry, onClick: () -> Unit, modifier: Modifier = Mod
             fontWeight = FontWeight.SemiBold, minLines = if (compact) 1 else 2, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = if (compact) 3.dp else 8.dp, start = 2.dp))
         val left = "${fmtLeft((p.duration - p.position).coerceAtLeast(0))} left"
-        Text(listOf(p.subtitle.takeIf { it.isNotBlank() }, left).filterNotNull().joinToString(" · ") + if (focused) "  ·  ≡ options" else "",
+        Text(if (p.queued) "Up next  ·  ${p.subtitle}" else listOf(p.subtitle.takeIf { it.isNotBlank() }, left).filterNotNull().joinToString(" · ") + if (focused) "  ·  ≡ options" else "",
             color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
     }
 }

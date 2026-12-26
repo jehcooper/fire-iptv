@@ -348,8 +348,8 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                                 }
                                 GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
                                     items(games.distinctBy { it.id }, key = { it.id }) { game ->
-                                        MatchTile(game, Modifier.width(cardWidth), isMine(game), game.id in followed,
-                                            spoilerFree, { if(title=="Highlights") inbox=game.id else openGame = game }, { prefs.toggleFollow(game.id) })
+                                        MatchTile(game, Modifier.width(cardWidth), isMine(game), alertsEnabled(game),
+                                            spoilerFree, { if(title=="Highlights") inbox=game.id else openGame = game }, { SidelineApp.scores.toggleAlerts(game) })
                                     }
                                 }
                             }
@@ -367,13 +367,13 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                     }
                     items((list).distinctBy { it.id }, key = { it.id }) { g ->
                         GameListRow(
-                            g, standTick, g.id in followed, g.id in pinned, spoilerFree, selected = g.id == shown?.id,
+                            g, standTick, alertsEnabled(g), g.id in pinned, spoilerFree, selected = g.id == shown?.id,
                             onFocus = { shownId = g.id },
                             onClick = {
                                 shownId = g.id
                                 try { detailsFirst.requestFocus() } catch (_: IllegalStateException) {}
                             },
-                            onMenu = { prefs.toggleFollow(g.id) },
+                            onMenu = { SidelineApp.scores.toggleAlerts(g) },
                         )
                     }
                 }
@@ -524,11 +524,17 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
         item(key = "head") { Column(Modifier.fillMaxWidth()) { ScoreHeader(game, spoilerFree, compact = true) } }
         item(key = "actions") {
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val feeds = matches.orEmpty()
+                val watchable = game.isLive && feeds.isNotEmpty()
+                val alerting = alertsEnabled(game)
+                if (watchable) Chip("▶  Watch live", true, onClick = {
+                    Play.channel(ctx, feeds.first().channel, feeds.map { it.channel }, game)
+                }, modifier = Modifier.focusRequester(first))
                 if (game.isFinal) RecapChip(game, compact = true, modifier = Modifier.focusRequester(first))
                 Chip(if (game.isFinal) "Game report" else "Full details", false, onClick = onMore,
-                    modifier = if (game.isFinal) Modifier else Modifier.focusRequester(first), compact = true)
-                if (!game.isFinal || game.id in followed) Chip(if (game.id in followed) "Alerts on" else "Alerts off", game.id in followed,
-                    onClick = { prefs.toggleFollow(game.id) }, compact = true)
+                    modifier = if (game.isFinal || watchable) Modifier else Modifier.focusRequester(first), compact = true)
+                if (!game.isFinal || game.id in followed) Chip(if (alerting) "Alerts on" else "Alerts off", alerting,
+                    onClick = { SidelineApp.scores.toggleAlerts(game) }, compact = true)
                 Chip(if (game.id in pinned) "Pinned" else "Pin", game.id in pinned, onClick = { prefs.togglePin(game.id) }, compact = true)
             }
         }
@@ -553,7 +559,7 @@ private fun SportsDetails(game: Game, first: FocusRequester, onMore: () -> Unit)
             }
         }
         if (!game.isFinal) {
-            item(key = "ch-title") { Text(if (game.isLive) "Watch live  ·  OK to tune in" else "Possible channels  ·  OK opens live TV", color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            item(key = "ch-title") { Text(if (game.isLive) "Other feeds  ·  OK to tune in" else "Possible channels  ·  OK opens live TV", color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
             when {
                 matches == null -> item(key = "ch-wait") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -822,8 +828,8 @@ internal fun GameReport(game: Game, onDismiss: () -> Unit) {
                 Spacer(Modifier.width(20.dp))
                 // Right: actions and channels showing it.
                 Column(Modifier.fillMaxWidth(0.38f)) {
-                    Chip(if (live.id in followed) "🔔 Pop-ups on" else "🔕 Pop-ups off", live.id in followed,
-                        onClick = { prefs.toggleFollow(live.id) }, modifier = Modifier.focusRequester(first))
+                    Chip(if (alertsEnabled(live)) "🔔 Pop-ups on" else "🔕 Pop-ups off", alertsEnabled(live),
+                        onClick = { SidelineApp.scores.toggleAlerts(live) }, modifier = Modifier.focusRequester(first))
                     Spacer(Modifier.height(8.dp))
                     Chip(if (live.id in pinned) "📌 Pinned" else "📌 Pin score", live.id in pinned,
                         onClick = { prefs.togglePin(live.id) })
@@ -1043,7 +1049,7 @@ private fun MatchTile(game: Game, modifier: Modifier, favourite: Boolean, alerts
                 drawCircle(Color(0x405990BF), .8.dp.toPx(), at)
             }
         }
-        Column(Modifier.fillMaxSize().border(1.dp, if (focus) C.Accent else Color(0xFF354153), shape)
+        Column(Modifier.fillMaxSize().border(if (focus) 3.dp else 1.dp, if (focus) C.Accent else Color(0xFF354153), shape)
             .padding(horizontal = 12.dp, vertical = 7.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text((Leagues.byId(game.leagueId)?.tag ?: game.leagueId) + (if (favourite) "  ★" else "") + (if (alerts) "  • Alerts" else ""),
@@ -1071,4 +1077,16 @@ private fun MatchTile(game: Game, modifier: Modifier, favourite: Boolean, alerts
                 color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+@Composable
+internal fun alertsEnabled(game: Game): Boolean {
+    val prefs = SidelineApp.prefs
+    // Subscribe to the same switches used by the background monitor.
+    Desk.settings.collectAsState().value
+    prefs.followedGames.collectAsState().value
+    prefs.autoFollowTeams.collectAsState().value
+    prefs.favTeams.collectAsState().value
+    prefs.leagueOpts.collectAsState().value
+    return SidelineApp.scores.isWatched(game)
 }

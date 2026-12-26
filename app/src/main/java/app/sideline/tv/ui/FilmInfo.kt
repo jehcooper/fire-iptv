@@ -84,13 +84,13 @@ internal fun FilmInfo(d:TmdbApi.Details,copy:String?,close:()->Unit) {
 }
 
 @Composable
-internal fun EpisodeTile(n:Int,info:TmdbApi.Ep?,pe:Episode?,s:Series?,watched:Boolean,inspect:()->Unit) {
+internal fun EpisodeTile(n:Int,info:TmdbApi.Ep?,pe:Episode?,s:Series?,watched:Boolean,modifier:Modifier=Modifier,inspect:()->Unit) {
     val ctx=LocalContext.current
     val entries by SidelineApp.progress.entries.collectAsState()
     val progress=if(watched) 1f else pe?.let { e -> entries.find {it.key==Play.episodeKey(e)}?.fraction } ?: 0f
     FocusCard(onClick={
         if(pe!=null && s!=null) Play.episode(ctx,pe,s.name,s.seriesId,s.cover) else inspect()
-    },onMenu=inspect,modifier=Modifier.width(260.dp).height(229.dp),travelling=true,scaleOnFocus=1.025f) {active->
+    },onMenu=inspect,modifier=modifier.width(260.dp).height(229.dp),travelling=true,scaleOnFocus=1.025f) {active->
         Column {
             Box(Modifier.fillMaxWidth().height(145.dp)) {
                 AsyncImage(info?.still ?: pe?.image ?: s?.cover,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)

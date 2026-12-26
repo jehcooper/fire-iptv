@@ -149,7 +149,6 @@ internal suspend fun playReels(ctx:android.content.Context,items:List<Reel>) {
     val cfg by Desk.settings.collectAsState()
     val prefs=SidelineApp.prefs
     val pinned by prefs.pinnedGames.collectAsState()
-    val followed by prefs.followedGames.collectAsState()
     SafeEffect(g.id){withContext(Dispatchers.IO){Desk.queue(live,true)}}
     TvDialog(close,dim=!companionMode) {
         Box(Modifier.fillMaxSize(),contentAlignment=if(companionMode && Desk.on("left")) Alignment.CenterStart else Alignment.CenterEnd) {
@@ -166,10 +165,8 @@ internal suspend fun playReels(ctx:android.content.Context,items:List<Reel>) {
                     if(!companionMode) LazyRow(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                         if(!matches.isNullOrEmpty()) item { CinemaAction("▶  Watch live",true){Play.channel(ctx,matches.first().channel,matches.map { it.channel },live)} }
                         item { CinemaAction(if(live.isFinal) "Report & recaps" else "Feeds (${matches?.size ?: 0}) & guide"){more=true} }
-                        item { CinemaAction(if(cfg["game:"+g.id]!="0" && SidelineApp.scores.isWatched(live)) "Alerts on" else "Alerts off"){
-                            val enabled=SidelineApp.scores.isWatched(live)
-                            Desk.set("game:"+g.id,if(enabled) "0" else "1")
-                            if(enabled==(g.id in followed)) prefs.toggleFollow(g.id)
+                        item { CinemaAction(if(alertsEnabled(live)) "Alerts on" else "Alerts off"){
+                            SidelineApp.scores.toggleAlerts(live)
                         } }
                         item { CinemaAction(if(g.id in pinned) "Unpin" else "Pin"){prefs.togglePin(g.id)} }
                     }

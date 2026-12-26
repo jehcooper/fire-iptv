@@ -283,7 +283,7 @@ class PlayerActivity : ComponentActivity() {
                     steadyJob?.cancel()
                     if (state == Player.STATE_READY && live) steadyJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(30_000); retries = 0 }
                     if (state == Player.STATE_READY && !live && !traktStarted && player.playWhenReady) traktScrobble("start")
-                    if (state == Player.STATE_ENDED && !live) traktScrobble("stop")
+                    if (state == Player.STATE_ENDED && !live) { saveResume(); traktScrobble("stop") }
                     if (state == Player.STATE_ENDED && live && !catchUp) handleFailure("ended")
                 } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "player event: onPlaybackStateChanged") }
             }
@@ -753,7 +753,14 @@ class PlayerActivity : ComponentActivity() {
                 val sr = repo.series.value.firstOrNull { it.accountId == e.accountId && it.seriesId == v.seriesId } ?: return@launch
                 val eps = app.sideline.tv.data.Trakt.episodesOf(sr, 6 * 3600_000L)
                 val i = eps.indexOfFirst { it.id == e.id }
-                if (i >= 0) eps.getOrNull(i + 1)?.let { nextEp = it to sr }
+                if (i >= 0) {
+                    val done = SidelineApp.progress.done.value
+                    val remote = SidelineApp.prefs.tmdbIds.value["series:${e.accountId}:${v.seriesId}"]
+                    val watched = app.sideline.tv.data.Trakt.watchedEps.value[remote.orEmpty()].orEmpty()
+                    eps.drop(i + 1).firstOrNull {
+                        Play.episodeKey(it) !in done && "${it.season}:${it.number}" !in watched
+                    }?.let { nextEp = it to sr }
+                }
             } catch (_: Exception) {}
         }
     }
@@ -1032,7 +1039,8 @@ class PlayerActivity : ComponentActivity() {
         vodKey?.let { k ->
             val pos = player.currentPosition
             val dur = player.duration
-            val nearEnd = dur > 0 && pos > dur - 5 * 60_000
+            val nearEnd = if (vodItem?.episodeObj != null) app.sideline.tv.data.episodeComplete(pos, dur)
+                else dur > 0 && pos > dur - 5 * 60_000
             getSharedPreferences(app.sideline.tv.data.Profiles.store("resume"), MODE_PRIVATE).edit().putLong(k, if (nearEnd) 0L else pos).apply()
             // "Continue watching" list.
             val v = vodItem
@@ -1049,7 +1057,7 @@ class PlayerActivity : ComponentActivity() {
                         key = k, kind = "episode", accountId = e.accountId, title = v.title, subtitle = v.subtitle,
                         image = v.seriesCover ?: e.image, position = pos, duration = dur, updated = now, ext = e.ext,
                         seriesId = v.seriesId, episodeId = e.id, season = e.season, episode = e.number, plot = e.plot,
-                    ))
+                    ), if (nearEnd) nextEp?.let { (ep, sr) -> app.sideline.tv.data.queuedEpisode(sr, ep, now) } else null)
                 }
             }
         }

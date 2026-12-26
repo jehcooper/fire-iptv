@@ -210,13 +210,21 @@ private fun TitlePage(page: Page.Title) {
         val fromProvider = providerEps?.map { it.season }.orEmpty()
         (fromTmdb + fromProvider).distinct().sortedWith(compareBy { if (it == 0) 999 else it })
     }
-    val nextEp = remember(providerEps, done, traktWatched, tmdbId) {
-        providerEps?.sortedWith(compareBy({ if (it.season == 0) 999 else it.season }, { it.number }))?.let { eps ->
-            val lastWatched = eps.indexOfLast { epWatched(it) }
-            eps.getOrNull(lastWatched + 1) ?: eps.firstOrNull()
-        }
+    val progress by SidelineApp.progress.entries.collectAsState()
+    val pending = libSeries?.let { sr -> progress.firstOrNull {
+        it.kind == "episode" && it.accountId == sr.accountId && it.seriesId == sr.seriesId
+    } }
+    val target = remember(providerEps, pending, done, traktWatched, tmdbId) {
+        app.sideline.tv.data.episodeTarget(providerEps.orEmpty(), pending, ::epWatched)
     }
-    var season by remember(seasonNums) { mutableStateOf(nextEp?.season ?: seasonNums.firstOrNull { it > 0 } ?: seasonNums.firstOrNull() ?: 1) }
+    SafeEffect(libSeries, target, pending) {
+        if (libSeries != null && target != null && pending == null && providerEps.orEmpty().any(::epWatched))
+            SidelineApp.progress.restoreNext(libSeries, target)
+    }
+    // When caught up, leave the finale available for replay without requeueing the pilot.
+    val nextEp = target ?: providerEps.orEmpty().maxWithOrNull(compareBy({ it.season }, { it.number }))
+    var chosenSeason by remember(libKey, nextEp?.id) { mutableStateOf<Int?>(null) }
+    val season = chosenSeason ?: nextEp?.season ?: seasonNums.firstOrNull() ?: 1
     val tmdbEps by produceSafe<List<TmdbApi.Ep>?>(null, tmdbId, season, d) {
         value = null
         val id = tmdbId
@@ -428,7 +436,7 @@ private fun TitlePage(page: Page.Title) {
                     GlideRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                         items(seasonNums) { n ->
                             val name = d?.seasons?.firstOrNull { it.number == n }?.name?.takeIf { it.isNotBlank() } ?: if (n == 0) "Specials" else "Season $n"
-                            DetailAction(name, n == season, onClick = { season = n }, compact = true)
+                            DetailAction(name, n == season, onClick = { chosenSeason = n }, compact = true)
                         }
                     }
                 }
@@ -437,14 +445,21 @@ private fun TitlePage(page: Page.Title) {
                 val numbers = ((te?.map { it.number }.orEmpty()) + provider.map { it.number }).distinct().sorted()
                 if (te == null && providerEps == null) item(key = "eps-wait") { Text("Loading episodes…", color = C.Muted) }
                 if(numbers.isNotEmpty()) homeShelf("episodes-$season") {
-                    GlideRow(Arrangement.spacedBy(12.dp),PaddingValues(10.dp)) {
+                    val start = numbers.indexOfFirst { nextEp != null && it == nextEp.number && season == nextEp.season }.coerceAtLeast(0)
+                    val anchor = remember(season, start) { FocusRequester() }
+                    Box(Modifier.focusProperties { enter = { anchor.orDefault() } }.focusGroup()) {
+                      key(season, start) {
+                       GlideRow(Arrangement.spacedBy(12.dp),PaddingValues(10.dp),initialIndex=start) {
                         items(numbers,key={it}) { n ->
                             val ep=te?.firstOrNull {it.number==n}
                             val pe=provider.firstOrNull {it.number==n}
-                            EpisodeTile(n,ep,pe,libSeries,pe?.let {epWatched(it)} ?: ("$season:$n" in traktWatched[tmdbId].orEmpty())) {
+                            EpisodeTile(n,ep,pe,libSeries,pe?.let {epWatched(it)} ?: ("$season:$n" in traktWatched[tmdbId].orEmpty()),
+                                if (n == numbers[start]) Modifier.focusRequester(anchor) else Modifier) {
                                 fullPlot=listOfNotNull(ep?.name ?: pe?.title,ep?.overview ?: pe?.plot,if(pe==null) "Outside your library" else null).joinToString("\n\n")
                             }
                         }
+                       }
+                      }
                     }
                 } else if(te!=null && providerEps!=null) item {Text("No episodes available",color=C.Muted)}
             }

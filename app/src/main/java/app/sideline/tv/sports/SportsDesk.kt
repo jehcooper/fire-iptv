@@ -18,7 +18,7 @@ object SportsDesk {
     private val store by lazy { SidelineApp.ctx.getSharedPreferences(Profiles.store("sports27"),0) }
     val settings by lazy { MutableStateFlow(store.all.mapValues { it.value.toString() }.minus("clips")) }
     fun get(k:String, default:String="") = settings.value[k] ?: default
-    fun on(k:String) = get(k, if(k in listOf("board","watch","clipAlert","sound","left","basket","hideResults")) "0" else "1")=="1"
+    fun on(k:String) = get(k, if(k in listOf("all","board","watch","clipAlert","sound","left","basket","hideResults")) "0" else "1")=="1"
     fun set(k:String,v:String) {
         settings.value = settings.value + (k to v)
         store.edit().putString(k,v).apply()

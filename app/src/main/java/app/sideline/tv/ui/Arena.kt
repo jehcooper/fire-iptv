@@ -182,7 +182,7 @@ internal val Ice=Color(0xFF56E6E6)
                                 Option("Sync team priority to Home",flag("sync")) {toggle("sync")}
                             }
                             4 -> LazyColumn(Modifier.fillMaxSize()) {
-                                item { Option("Monitor",if(Desk.on("all")) "All selected leagues" else "Following") {toggle("all")} }
+                                item { Option("Monitor",if(Desk.on("all")) "All selected leagues" else "My teams & chosen games") {toggle("all")} }
                                 item { Option("League & team overrides","Favourites ›"){page=0} }
                                 items(listOf("SCORE" to "Scoring & corrections","basket" to "Include basketball baskets","FINAL" to "Final scores",
                                     "PERIOD" to "Period breaks","STARTED" to "Game starts","STARTING_SOON" to "Starting soon",
@@ -216,7 +216,7 @@ internal val Ice=Color(0xFF56E6E6)
             picker=="teams" -> Leagues.all.filter { it.id in leagues && it.kind==LeagueKind.TEAM }.map { it.id to it.name }
             picker=="leagues" -> Leagues.all.map { it.id to (if(it.id in leagues) "✓  " else "")+it.name }
             picker.startsWith("fav:") -> listOf("first" to "Make first priority","alert" to "Team alerts  ·  "+flag("team:"+k),"remove" to "Remove favourite")
-            picker.startsWith("league:") -> listOf("teams" to "Choose teams","alert" to "League alerts  ·  "+flag("league:"+k),"remove" to "Remove league")
+            picker.startsWith("league:") -> listOf("teams" to "Choose teams","alert" to  "Allow alerts in league  ·  "+flag("league:"+k),"remove" to "Remove league")
             picker=="duration" -> listOf("5","8","12","15").map { it to "$it seconds" }
             else -> listOf("65","75","84","95").map { it to "$it%" }
         }
