@@ -173,9 +173,10 @@ fun LiveScreen() {
     Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 4.dp)) {
         // Coming in from the left menu, the cursor lands on Favourites.
         val favReq = remember { FocusRequester() }
-        LazyColumn(Modifier.width(270.dp).focusProperties {
-            enter = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Right && favs.isNotEmpty()) favReq.orDefault() else FocusRequester.Default }
-        }, verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
+        val rail = androidx.compose.foundation.lazy.rememberLazyListState()
+        val useFav = favs.isNotEmpty() || cats.isEmpty()
+        EnterTab(Tab.Live, favReq, if (useFav) 2 else 4, rail)
+        LazyColumn(Modifier.width(270.dp), state = rail, verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
             item { CategoryItem("TV guide view", false, selectOnFocus = false) { guide = true } }
             item {
                 // OK always opens the search window (with the last search filled in);
@@ -186,10 +187,10 @@ fun LiveScreen() {
                     searching = true
                 }
             }
-            item { CategoryItem("Favourites (${favs.size})", selected == FAV, modifier = Modifier.focusRequester(favReq)) { selected = FAV } }
+            item { CategoryItem("Favourites (${favs.size})", selected == FAV, modifier = if (useFav) Modifier.focusRequester(favReq) else Modifier) { selected = FAV } }
             item { CategoryItem("Recent (${recent.size})", selected == RECENT) { selected = RECENT } }
             items((cats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
-                CategoryItem(catLabel(c), selected == "${c.accountId}:${c.id}", onMenu = {
+                CategoryItem(catLabel(c), modifier = if (!useFav && c == cats.firstOrNull()) Modifier.focusRequester(favReq) else Modifier, selected = selected == "${c.accountId}:${c.id}", onMenu = {
                     Confirm.ask("Hide \"${c.name}\"?", "You can show it again in Settings → Show or hide categories.", "Hide", destructive = true) {
                         prefs.toggleHidden("live:${c.accountId}:${c.id}")
                     }

@@ -175,27 +175,33 @@ private fun <T> VodBrowser(
         onSearch = { query = it; selected = FIND; searching = false }, onDismiss = { searching = false })
 
     Row(Modifier.fillMaxSize().padding(start = 18.dp, end = 22.dp, top = 2.dp)) {
-        // Coming in from the left menu, the cursor lands on the open section (your Watchlist).
         val entryReq = remember { FocusRequester() }
-        val entryKey = remember { selected }
+        val rail = androidx.compose.foundation.lazy.rememberLazyListState()
+        val keys = buildList {
+            if (featured != null) add(FEATURED)
+            if (continueItems.isNotEmpty()) add(CONTINUE)
+            add(WATCHLIST); add(EVERYTHING); add(ALL)
+            addAll(visibleCats.map { it.accountId.toString() + ":" + it.id }.distinct())
+        }
+        val entryKey = if (selected == FIND) WATCHLIST else selected
+        fun mark(k: String) = if (entryKey == k) Modifier.focusRequester(entryReq) else Modifier
+        EnterTab(if (kind == "series") Tab.Series else Tab.Movies, entryReq, keys.indexOf(entryKey), rail, entryKey)
         val isSeries = kind == "series"
         val serif = androidx.compose.ui.text.font.FontFamily.Serif
         Column(Modifier.width(184.dp).fillMaxHeight().background(C.Rail)) {
         Text(if (isSeries) "Series" else "Movies", fontFamily = serif, color = C.Text, fontSize = 30.sp,
             modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
-        LazyColumn(Modifier.fillMaxWidth().focusProperties {
-            enter = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Right && entryKey in setOf(WATCHLIST, FEATURED)) entryReq.orDefault() else FocusRequester.Default }
-        }, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
+        LazyColumn(Modifier.fillMaxWidth(), state = rail, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
             if (featured != null) item { CategoryItem("Featured", selected == FEATURED,
                 modifier = if (entryKey == FEATURED) Modifier.focusRequester(entryReq) else Modifier) { selected = FEATURED } }
-            if (continueItems.isNotEmpty()) item { CategoryItem("Continue watching", selected == CONTINUE) { selected = CONTINUE } }
+            if (continueItems.isNotEmpty()) item { CategoryItem("Continue watching", selected == CONTINUE, modifier = mark(CONTINUE)) { selected = CONTINUE } }
             item { CategoryItem("Watchlist  ($watchCount)", selected == WATCHLIST,
                 modifier = if (entryKey == WATCHLIST) Modifier.focusRequester(entryReq) else Modifier) { selected = WATCHLIST } }
-            item { CategoryItem("All titles  (${visibleAll.size})", selected == EVERYTHING) { selected = EVERYTHING } }
-            item { CategoryItem("Recently added", selected == ALL) { selected = ALL } }
+            item { CategoryItem("All titles  (${visibleAll.size})", selected == EVERYTHING, modifier = mark(EVERYTHING)) { selected = EVERYTHING } }
+            item { CategoryItem("Recently added", selected == ALL, modifier = mark(ALL)) { selected = ALL } }
             items((visibleCats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
                 val k = "${c.accountId}:${c.id}"
-                CategoryItem("${c.name}  (${catalog?.count(k) ?: "…"})", selected == k, onMenu = {
+                CategoryItem("${c.name}  (${catalog?.count(k) ?: "…"})", selected == k, modifier = mark(k), onMenu = {
                     Confirm.ask("Hide \"${c.name}\"?", "You can show it again in Settings → Show or hide categories.", "Hide", destructive = true) {
                         prefs.toggleHidden("$kind:$k")
                     }

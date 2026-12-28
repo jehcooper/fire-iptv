@@ -67,9 +67,9 @@ internal val Ice=Color(0xFF56E6E6)
     }
 }
 
-@Composable internal fun Spotlight(game:Game,mine:Boolean,hidden:Boolean,open:()->Unit,clips:()->Unit) {
+@Composable internal fun Spotlight(game:Game,mine:Boolean,hidden:Boolean,open:()->Unit,clips:()->Unit,
+    matches:List<app.sideline.tv.sports.ChannelMatch>?, watchModifier:Modifier) {
     val ctx=LocalContext.current
-    val matches=if(!game.isFinal) rememberMatches(game) else null
     var feeds by remember(game.id) { mutableStateOf(false) }
     val inbox by Desk.clips.collectAsState()
     val n=inbox.count { it.game==game.id }
@@ -90,9 +90,9 @@ internal val Ice=Color(0xFF56E6E6)
                 }
             } else ArenaText(game.title,23,m=Modifier.height(88.dp),lines=2)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                if(game.isLive && !matches.isNullOrEmpty()) CinemaAction("▶  Watch live",true) {
+                if(game.isLive && !matches.isNullOrEmpty()) Box(watchModifier) { CinemaAction("▶  Watch live",true) {
                     Play.channel(ctx,matches.first().channel,matches.map { it.channel },game)
-                }
+                } }
                 if(!matches.isNullOrEmpty()) CinemaAction("${matches.size} feeds ▾") { feeds=true }
                 CinemaAction("Game Centre", !game.isLive || matches.isNullOrEmpty(),open)
                 if(n>0) CinemaAction("▶  $n clips",action=clips)

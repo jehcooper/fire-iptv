@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsHockey
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.focus.focusProperties
 import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -100,6 +101,25 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal class TabEntry {
+    var pending by mutableStateOf<Tab?>(null)
+}
+internal val LocalEntry = androidx.compose.runtime.staticCompositionLocalOf<TabEntry> { error("Missing entry host") }
+
+@Composable
+internal fun EnterTab(tab: Tab, target: FocusRequester, index: Int,
+                      list: androidx.compose.foundation.lazy.LazyListState, key: Any? = null) {
+    val entry = LocalEntry.current
+    SafeEffect(entry.pending, index, key) {
+        if (entry.pending != tab || index < 0) return@SafeEffect
+        list.scrollToItem(index)
+        while (entry.pending == tab) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (entry.pending == tab && target.tryFocus()) entry.pending = null
+        }
+    }
+}
+
 @Composable
 private fun Root() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -122,7 +142,12 @@ private fun Root() {
                 Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.Bg.copy(alpha = 0.95f), .39f to C.Bg.copy(alpha=.81f), .57f to C.Bg.copy(alpha=.52f), .81f to Color.Transparent)))
             }
         }
-        Column(Modifier.fillMaxSize()) {
+        val entry = remember { TabEntry() }
+        androidx.compose.runtime.CompositionLocalProvider(LocalEntry provides entry) {
+        Column(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) entry.pending = null
+            false
+        }) {
             CinemaHeader(tab, loading, build) { tab = it }
             if (loading) Box(Modifier.padding(horizontal = 28.dp)) { LoadingStrip() }
             Box(Modifier.weight(1f).fillMaxWidth().arrive(tab, if (glide) 21f else 7f, if (glide) 235 else 175)) {
@@ -140,6 +165,7 @@ private fun Root() {
                 }
             }
             if (tab != Tab.Home) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { HintBar(tab) }
+        }
         }
         ScorePopupHost()
         ReminderHost()
@@ -159,6 +185,7 @@ private fun Root() {
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -> Unit) {
+    val entry = LocalEntry.current
     val focus = LocalFocusManager.current
     val scope = rememberSafeScope()
     val targets = remember { Tab.entries.associateWith { FocusRequester() } }
@@ -184,17 +211,28 @@ private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -
         }
         order.forEach { t ->
             var active by remember { mutableStateOf(false) }
-            Box(Modifier.focusRequester(targets.getValue(t)).onFocusChanged { active = it.isFocused }
+            val explicit = t in listOf(Tab.Movies, Tab.Series, Tab.Live, Tab.Sports)
+            fun enter() {
+                select(t)
+                if (explicit) entry.pending = t
+                else scope.launch {
+                    androidx.compose.runtime.withFrameNanos { }
+                    if (active) focus.moveFocus(FocusDirection.Down)
+                }
+            }
+            Box(Modifier.focusRequester(targets.getValue(t)).onFocusChanged {
+                active = it.isFocused
+                if (!active && entry.pending == t) entry.pending = null
+            }.onPreviewKeyEvent { e ->
+                if (explicit && e.key == Key.DirectionDown) {
+                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) enter()
+                    true
+                } else false
+            }
                 .focusLift(active, 1.055f)
                 .height(36.dp).background(if (active) C.Accent.copy(alpha = .14f) else Color.Transparent, RoundedCornerShape(7.dp))
                 .border(1.dp, if (active) C.Accent else Color.Transparent, RoundedCornerShape(7.dp))
-                .clickable {
-                    select(t)
-                    scope.launch {
-                        androidx.compose.runtime.withFrameNanos { }
-                        if (active) focus.moveFocus(FocusDirection.Down)
-                    }
-                }.padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
+                .clickable { enter() }.padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
                 val tint = if (active) C.Accent else C.Text
                 if (t == Tab.Settings || t == Tab.Discover) {
                     androidx.compose.material3.Icon(t.icon, t.label, Modifier.size(21.dp), tint = tint)
