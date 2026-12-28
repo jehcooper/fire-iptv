@@ -67,10 +67,10 @@ object Backup {
         return root.toString()
     }
 
-    /** Replaces the current setup with the backup. Throws with a readable message if the file isn't a Empire TV backup. */
+    /** Replaces the current setup with the backup. Throws with a readable message if the file isn't an Empire TV backup. */
     fun import(ctx: Context, text: String) {
-        val root = try { Net.json.parseToJsonElement(text).jsonObject } catch (e: Exception) { throw IllegalArgumentException("That isn't a Empire TV backup file") }
-        if (root["prefs"] !is JsonObject) throw IllegalArgumentException("That isn't a Empire TV backup file")
+        val root = try { Net.json.parseToJsonElement(text).jsonObject } catch (e: Exception) { throw IllegalArgumentException("That isn't an Empire TV backup file") }
+        if (root["prefs"] !is JsonObject) throw IllegalArgumentException("That isn't an Empire TV backup file")
         val prefs = root["prefs"]!!.jsonObject
         for (name in FILES) {
             val data = prefs[name] as? JsonObject ?: continue
@@ -184,9 +184,9 @@ object Backup {
                     respond(out, 400, "text/plain; charset=utf-8", (e.message ?: "Couldn't save").toByteArray())
                 }
             }
-            method == "GET" && sub.startsWith("cooper-tv-backup") -> {
+            method == "GET" && sub.startsWith("empire-tv-backup") -> {
                 _status.value = "Backup downloaded."
-                val name = "cooper-tv-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".json"
+                val name = "empire-tv-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".json"
                 respond(out, 200, "application/json", export(ctx).toByteArray(), "attachment; filename=\"$name\"")
             }
             method == "POST" && sub == "restore" -> {
@@ -240,11 +240,11 @@ button.warn{background:#ff4d5e;color:#fff}
 #msg{margin-top:12px;color:#ffc94d}
 input{margin:10px 0;color:#e8eef3}
 </style></head><body><main>
-<h1>COOPER <span>TV</span></h1>
+<h1>EMPIRE <span>TV</span></h1>
 <p>Backup & restore for the Empire TV app on your Fire TV.</p>
 <div class="card"><h3>Download a backup</h3>
 <p>Saves your accounts, favourites, hidden and renamed channels, teams, reminders, progress and keys. It includes your logins, so keep the file private.</p>
-<a class="btn" href="cooper-tv-backup.json" download>Download backup</a></div>
+<a class="btn" href="empire-tv-backup.json" download>Download backup</a></div>
 <div class="card"><h3>Restore from a backup</h3>
 <p>This replaces everything currently set up on the TV, then restarts the app.</p>
 <input type="file" id="f" accept=".json,application/json"><br>

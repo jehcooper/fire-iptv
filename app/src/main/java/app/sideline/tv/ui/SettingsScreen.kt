@@ -435,7 +435,7 @@ fun SettingsScreen() {
                 Spacer(Modifier.height(10.dp))
                 SectionTitle("Theme")
                 val cur by prefs.theme.collectAsState()
-                Text("Colour scheme for the whole app. Midnight teal is the default; Lavender is the previous look.", color = C.Muted, fontSize = 14.sp)
+                Text("Colour scheme for the whole app. Cinema Gold is the default.", color = C.Muted, fontSize = 14.sp)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                     items((Themes.all).distinctBy { it.id }, key = { it.id }) { t -> ThemeCard(t, t.id == cur) { prefs.setTheme(t.id) } }
                 }
