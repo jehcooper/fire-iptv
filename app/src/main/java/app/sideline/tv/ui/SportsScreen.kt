@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -325,6 +326,28 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
         else -> 0
     }
     val strip = rememberLazyListState()
+    val selectedFilter = remember { FocusRequester() }
+    val firstGames = groups.firstOrNull { it.first != "League standings" && it.second.isNotEmpty() }
+    val returnCard = remember(sport) { FocusRequester() }
+    var lastGame by remember(sport) { mutableStateOf<String?>(null) }
+    val returnId = firstGames?.second?.firstOrNull { it.id == lastGame }?.id ?: firstGames?.second?.firstOrNull()?.id
+    val filterScope = rememberSafeScope()
+    fun gameLink(id: String) = Modifier.then(if (id == returnId) Modifier.focusRequester(returnCard) else Modifier)
+        .onFocusChanged { if (it.hasFocus) lastGame = id }
+        .focusProperties { up = selectedFilter.orDefault() }
+        .onPreviewKeyEvent { event ->
+            if (event.key == Key.DirectionUp && event.type == KeyEventType.KeyDown) {
+                filterScope.launch {
+                    val i = shortcuts.indexOf(sport).coerceAtLeast(0) + 4
+                    val chip = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }
+                    if (chip == null || chip.offset < 0 || chip.offset + chip.size > strip.layoutInfo.viewportEndOffset)
+                        strip.scrollToItem(i)
+                    androidx.compose.runtime.withFrameNanos { }
+                    selectedFilter.tryFocus()
+                }
+                true
+            } else false
+        }
     fun mark(index: Int) = if (index == controlIndex) Modifier.focusRequester(control) else Modifier
     fun switchView() {
         switching = shownId
@@ -378,7 +401,9 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                 if (index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.index == index + (if(listMode) 1 else 4) })
                     strip.animateScrollToItem(if(listMode) index else index+3)
             }
-            LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            LazyRow(modifier = Modifier.onPreviewKeyEvent { event ->
+                !listMode && event.key == Key.DirectionDown && event.type == KeyEventType.KeyDown && returnCard.tryFocus()
+            }, state = strip, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)) {
                 if(!listMode) {
                     item { CinemaAction("My teams",favF==FavFilter.MINE){favF=if(favF==FavFilter.MINE) FavFilter.ALL else FavFilter.MINE} }
@@ -397,7 +422,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                     val games = pool[id].orEmpty()
                     val live = games.count { it.isLive }
                     val summary = if (live > 0) "  ·  $live live" else "  ·  ${games.size}"
-                    CinemaAction(name + summary, id == sport, if (id == sport) mark(-1) else Modifier) { selectLeague(id) }
+                    CinemaAction(name + summary, id == sport, if (id == sport) mark(-1).focusRequester(selectedFilter) else Modifier) { selectLeague(id) }
                 }
             }
         } else {
@@ -432,7 +457,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                                     if (entering() && !preferWatch && title == row?.first) horizontal.scrollToItem(column)
                                 }
                                 OrderedRow(games, { it.id }, 12.dp, PaddingValues(6.dp), horizontal) { game ->
-                                        MatchTile(game, Modifier.width(cardWidth).then(if (!preferWatch && title == row?.first && game.id == gameId) Modifier.focusRequester(target) else Modifier), isMine(game), alertsEnabled(game),
+                                        MatchTile(game, Modifier.width(cardWidth).then(if (title == firstGames?.first) gameLink(game.id) else Modifier).then(if (!preferWatch && title == row?.first && game.id == gameId) Modifier.focusRequester(target) else Modifier), isMine(game), alertsEnabled(game),
                                             spoilerFree, { if(title=="Highlights") inbox=game.id else openGame = game }, { shownId = game.id })
                                 }
                             }
