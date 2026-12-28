@@ -19,13 +19,18 @@ import java.util.TimeZone
 object EspnClient {
     private const val SITE = "https://site.api.espn.com/apis/site/v2/sports"
 
-    suspend fun scoreboard(league: League, date:String?=null): List<Game> = try {
+    suspend fun scoreboard(league: League, date:String?=null): List<Game>? = try {
         if (league.kind == LeagueKind.CRICKET) cricket(league) else {
             val q = listOfNotNull(league.query.takeIf { it.isNotBlank() },date?.let { "dates=$it" }).joinToString("&").let { if(it.isEmpty()) "" else "?$it" }
             val root = Net.getJson("$SITE/${league.path}/scoreboard$q").obj()
-            root?.get("events").arr()?.mapNotNull { it.obj() }?.flatMap { parseEvent(league, it) } ?: emptyList()
+            root?.get("events").arr()?.flatMap { raw ->
+                val event = requireNotNull(raw.obj())
+                requireNotNull(event.s("id"))
+                parseEvent(league, event)
+            }
         }
-    } catch (e: Exception) { emptyList() }
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+      catch (e: Exception) { null }
 
     /**
      * Every FBS conference with its teams, from ESPN's standings feed (one request).
@@ -293,11 +298,12 @@ object EspnClient {
     /** Cricket isn't on the standard scoreboard feed; ESPN's "header" feed lists live series. Beta. */
     private suspend fun cricket(league: League): List<Game> {
         val root = Net.getJson("https://site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=cricket&region=in").obj()
-        val events = root?.get("sports").arr()?.mapNotNull { it.obj() }
-            ?.flatMap { it["leagues"].arr()?.mapNotNull { l -> l.obj() } ?: emptyList() }
-            ?.flatMap { it["events"].arr()?.mapNotNull { e -> e.obj() } ?: emptyList() } ?: emptyList()
-        return events.mapNotNull { ev ->
-            val id = ev.s("id") ?: return@mapNotNull null
+        val events = requireNotNull(root?.get("sports").arr())
+            .flatMap { requireNotNull(it.obj()?.get("leagues").arr()) }
+            .flatMap { requireNotNull(it.obj()?.get("events").arr()) }
+        return events.map { raw ->
+            val ev = requireNotNull(raw.obj())
+            val id = requireNotNull(ev.s("id"))
             val full = ev["fullStatus"].obj()?.get("type").obj()
             val state = full?.s("state") ?: ev.s("status") ?: "pre"
             val comps = ev["competitors"].arr()?.mapNotNull { it.obj() } ?: emptyList()

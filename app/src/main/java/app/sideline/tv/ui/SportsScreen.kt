@@ -134,10 +134,18 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     val order = leagues.map { it.id }
     val rev by SidelineApp.repo.liveRevision.collectAsState()
     val watching=options["watch"]=="1"
+    var failures by remember(date, order) { mutableStateOf(emptySet<String>()) }
     SafeEffect(date,order) {
-        if(date!="") schedule=leagues.associate { l->l.id to app.sideline.tv.sports.EspnClient.scoreboard(l,date).filter { g->
-            java.text.SimpleDateFormat("yyyyMMdd",java.util.Locale.US).format(java.util.Date(g.startMillis))==date
-        } }
+        if (date.isEmpty()) return@SafeEffect
+        val failed = mutableSetOf<String>()
+        val format = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+        val result = leagues.associate { league ->
+            val games = app.sideline.tv.sports.EspnClient.scoreboard(league, date)
+            if (games == null) failed.add(league.id)
+            league.id to games.orEmpty().filter { format.format(java.util.Date(it.startMillis)) == date }
+        }
+        failures = failed
+        schedule = result
     }
     val source=if(date=="") scores else schedule.orEmpty()
     val candidates=remember(source){source.values.flatten().distinctBy { it.id }.filterNot { it.isFinal }}
@@ -359,10 +367,13 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
         }
 
         val t = tables
+        val failedSchedule = sport in failures || (sport == "all" && failures.isNotEmpty())
+        if (failedSchedule && shownGames.isNotEmpty() && t == null)
+            Text("Couldn't load the schedule for " + failures.joinToString { Leagues.byId(it)?.name ?: it }, color = C.Muted)
         if (t != null) {
             TablesView(t, remember(favTeams) { favTeams.map { it.substringAfter('|') }.toSet() })
         } else if (shownGames.isEmpty() && (listMode || groups.none { it.second.isNotEmpty() })) {
-            EmptyState("No games here", if(watching && playable==null) "Checking your channels…" else if(date!="" && schedule==null) "Loading schedule…" else "Nothing matches these filters right now. Try “All games” or “All sports”.")
+            EmptyState(if (failedSchedule) "Couldn't load the schedule" else "No games here", if (failedSchedule) "Please try again." else if(watching && playable==null) "Checking your channels…" else if(date!="" && schedule==null) "Loading schedule…" else "Nothing matches these filters right now. Try “All games” or “All sports”.")
         } else if (!listMode) {
             androidx.compose.runtime.key(sport, stateF, favF) {
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {

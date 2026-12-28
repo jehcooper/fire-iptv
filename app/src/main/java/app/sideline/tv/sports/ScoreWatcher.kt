@@ -120,12 +120,14 @@ class ScoreWatcher(private val prefs: Prefs) {
             leagues.map { l -> async {
                 val games=EspnClient.scoreboard(l)
                 // An alert never waits for another league, NHL enrichment or a video request.
-                for(g in games) if(handled.add(g.id) && isWatched(g)) detect(last[g.id],g)
+                for(g in games.orEmpty()) if(handled.add(g.id) && isWatched(g)) detect(last[g.id],g)
                 l.id to games
             } }.awaitAll()
         }
         val pinnedNow = prefs.pinnedGames.value
-        val map = results.toMap().mapValues { (lid, games) ->
+        val updates = results.toMap()
+        val fresh = updates.mapNotNull { (id, games) -> games?.let { id to it } }.toMap()
+        val map = fresh.mapValues { (lid, games) ->
             // Win probability: remember the previous value so the UI can show which way it moved.
             var list = games.map { g ->
                 val prev = last[g.id]
@@ -139,7 +141,7 @@ class ScoreWatcher(private val prefs: Prefs) {
             if (lid == "nhl") list = NhlLive.enrich(list, list.filter { it.id in pinnedNow || it.id in prefs.followedGames.value }.map { it.id }.toSet())
             list
         }
-        _board.value = map
+        _board.value = mergeScores(_board.value, updates + map)
         val finished = mutableSetOf<String>()
         // The same game can appear under "College Football" and a conference tab; handle it once.
         map.values.flatten().distinctBy { it.id }.forEach { g ->
