@@ -23,7 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,20 +35,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.sideline.tv.SidelineApp
 import app.sideline.tv.data.Discover
 import app.sideline.tv.data.Tmdb
 import app.sideline.tv.data.TmdbApi
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
-private data class Results(
-    val lib: List<Any>, val titles: List<Discover.Title>, val people: List<TmdbApi.PersonHit>,
-    val keywords: List<TmdbApi.Keyword>, val genres: List<TmdbApi.Genre>, val error: String?,
-)
+private suspend fun <T> timedSearch(stage: String, block: suspend () -> T): T {
+    val start = System.nanoTime()
+    try { return block() } finally {
+        if (app.sideline.tv.BuildConfig.EMPIRE_BETA)
+            android.util.Log.d("EmpireSearch", stage + " ms=" + (System.nanoTime() - start) / 1_000_000)
+    }
+}
 
 /**
  * Search everything: your library and all of TMDB — titles, actors and crew, keywords and genres.
@@ -59,43 +61,49 @@ fun SearchScreen() {
     var query by rememberSaveable { mutableStateOf("") }
     var typing by rememberSaveable { mutableStateOf(false) }
     val index = rememberLibraryIndex()
-    val movies by SidelineApp.repo.movies.collectAsState()
-    val series by SidelineApp.repo.series.collectAsState()
-
     val genres by produceSafe<List<TmdbApi.Genre>>(emptyList()) { if (Tmdb.configured) value = TmdbApi.genres() }
-    val results by produceSafe<Results?>(null, query, index != null) {
-        value = null
-        val q = query.trim()
-        if (q.length < 2) return@produceSafe
-        val n = Discover.norm(q)
-        val lib = withContext(Dispatchers.Default) {
-            (movies.filter { Discover.norm(it.name).contains(n) }.take(30) + series.filter { Discover.norm(it.name).contains(n) }.take(30))
-        }
-        if (!Tmdb.configured) { value = Results(lib, emptyList(), emptyList(), emptyList(), emptyList(), null); return@produceSafe }
-        value = try {
-            coroutineScope {
-                val a = async { TmdbApi.search(q) }
-                val k = async { TmdbApi.keywords(q) }
-                val (titles, people) = a.await()
-                // "In your library" also lists what you have from the matching titles and, when you searched a
-                // person's name, everything of theirs you have (not just titles with the name in them).
-                val person = people.firstOrNull { Discover.norm(it.name) == n } ?: people.firstOrNull()?.takeIf { titles.none { t -> Discover.norm(t.title) == n } }
-                val credits = person?.let { TmdbApi.personCredits(it.id) }.orEmpty()
-                val idx = index
-                val more = if (idx == null) emptyList() else withContext(Dispatchers.Default) {
-                    (titles + credits).mapNotNull { t -> if (t.isTv) idx.series(t) else idx.movie(t) }
-                }
-                fun libKey(x: Any) = when (x) {
-                    is app.sideline.tv.data.Movie -> "m" + x.key
-                    is app.sideline.tv.data.Series -> "s${x.accountId}:${x.seriesId}"
-                    else -> x.hashCode().toString()
-                }
-                val allLib = (lib + more).distinctBy { libKey(it) }
-                Results(allLib, titles, people, k.await(), genres.filter { it.name.contains(q, ignoreCase = true) }, null)
+    val session = remember(query) { SearchSession(query.trim()) }
+    val q = session.query
+    val r = session.results
+    var credits by remember(session) { mutableStateOf(emptyList<Discover.Title>()) }
+    val latestIndex by androidx.compose.runtime.rememberUpdatedState(index)
+    SafeEffect(session, index) {
+        if (q.length < 2 || index == null) return@SafeEffect
+        session.library(timedSearch("library") {
+            withContext(Dispatchers.Default) { index.matches(Discover.norm(q)) }
+        })
+    }
+    SafeEffect(session, genres) {
+        if (q.length >= 2) session.update { it.copy(genres = genres.filter { g -> g.name.contains(q, true) }) }
+    }
+    SafeEffect(session) {
+        if (q.length < 2) return@SafeEffect
+        if (Tmdb.configured) coroutineScope {
+            launch {
+                val tags = timedSearch("keywords") { TmdbApi.keywords(q) }
+                session.update { it.copy(keywords = tags) }
             }
-        } catch (e: Exception) {
-            Results(lib, emptyList(), emptyList(), emptyList(), emptyList(), Tmdb.lastError.value ?: e.message)
+            launch {
+                try {
+                    val (titles, people) = timedSearch("titles and people") { TmdbApi.search(q) }
+                    val sorted = libraryFirst(titles, latestIndex)
+                    session.update { it.copy(titles = sorted, people = people) }
+                    val n = Discover.norm(q)
+                    val person = people.firstOrNull { Discover.norm(it.name) == n }
+                        ?: people.firstOrNull()?.takeIf { titles.none { t -> Discover.norm(t.title) == n } }
+                    if (person != null) credits = timedSearch("credits") { TmdbApi.personCredits(person.id) }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                  catch (e: Exception) { session.failure(Tmdb.lastError.value ?: e.message ?: "Couldn’t load TMDB results.") }
+            }
         }
+        session.update { it.copy(remoteDone = true) }
+    }
+    SafeEffect(session, index, r.localDone, r.titles, credits) {
+        if (!r.localDone || index == null || (r.titles.isEmpty() && credits.isEmpty())) return@SafeEffect
+        val extra = withContext(Dispatchers.Default) {
+            (r.titles + credits).mapNotNull { t -> if (t.isTv) index.series(t) else index.movie(t) }
+        }
+        session.library(extra)
     }
 
     Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 40.dp)) {
@@ -106,7 +114,6 @@ fun SearchScreen() {
         Spacer(Modifier.size(12.dp))
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 80.dp)) {
-            val r = results
             if (query.trim().length < 2) {
                 if (!Tmdb.configured) item { Text("Add a TMDB key in Settings to search actors, genres and everything that isn't in your library.", color = C.Muted) }
                 else if (genres.isEmpty()) item { Text(Tmdb.lastError.value ?: "Loading genres…", color = C.Muted) }
@@ -122,7 +129,7 @@ fun SearchScreen() {
                         }
                     }
                 }
-            } else if (r == null) {
+            } else if (r.order.isEmpty() && r.error == null && (!r.localDone || !r.remoteDone)) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
@@ -130,8 +137,8 @@ fun SearchScreen() {
                     }
                 }
             } else {
-                if (r.error != null) item { Text(r.error, color = C.Gold, fontSize = 14.sp) }
-                if (r.lib.isNotEmpty()) homeShelf(key = "lib") {
+                for (part in r.order) {
+                if (part == "lib") homeShelf(key = "lib") {
                     Section("In your library (${r.lib.size})") {
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                             items((r.lib).distinctBy { x ->
@@ -149,26 +156,27 @@ fun SearchScreen() {
                         }
                     }
                 }
-                if (r.genres.isNotEmpty() || r.keywords.isNotEmpty()) item(key = "tags") {
+                if (part == "tags") item(key = "tags") {
                     Section("Genres & keywords") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            r.genres.forEach { g -> GenreChip(g) }
+                            if (!r.keywordsFirst) r.genres.forEach { g -> GenreChip(g) }
                             r.keywords.forEach { k ->
                                 Chip("# ${k.name}", false, compact = true, onClick = {
                                     Pages.open(Page.Tags(listOf(k)))
                                 })
                             }
+                            if (r.keywordsFirst) r.genres.forEach { g -> GenreChip(g) }
                         }
                     }
                 }
-                if (r.titles.isNotEmpty()) homeShelf(key = "titles") {
+                if (part == "titles") homeShelf(key = "titles") {
                     Section("Movies & series") {
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                            items((libraryFirst(r.titles, index)).distinctBy { (if (it.isTv) "t" else "m") + it.tmdbId }, key = { (if (it.isTv) "t" else "m") + it.tmdbId }) { t -> TitlePoster(t, index) }
+                            items(r.titles.distinctBy { (if (it.isTv) "t" else "m") + it.tmdbId }, key = { (if (it.isTv) "t" else "m") + it.tmdbId }) { t -> TitlePoster(t, index) }
                         }
                     }
                 }
-                if (r.people.isNotEmpty()) item(key = "people") {
+                if (part == "people") item(key = "people") {
                     Section("People") {
                         TvRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                             items((r.people).distinctBy { it.id }, key = { it.id }) { p ->
@@ -186,6 +194,8 @@ fun SearchScreen() {
                         }
                     }
                 }
+                }
+                if (r.error != null) item(key = "error") { Text(r.error, color = C.Gold, fontSize = 14.sp) }
                 if (r.lib.isEmpty() && r.titles.isEmpty() && r.people.isEmpty() && r.keywords.isEmpty() && r.genres.isEmpty() && r.error == null)
                     item { Text("Nothing found for “$query”.", color = C.Muted) }
             }

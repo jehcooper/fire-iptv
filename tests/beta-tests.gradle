@@ -6,3 +6,14 @@ gradle.beforeProject { project ->
         }
     }
 }
+
+// Surface synthetic timings only. Real queries and provider data never enter this test.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+            onOutput { descriptor, event ->
+                if (event.message.startsWith("SearchBench ")) project.logger.lifecycle(event.message.trim())
+            }
+        }
+    }
+}

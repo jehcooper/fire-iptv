@@ -1,6 +1,9 @@
 package app.sideline.tv.data
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /**
  * Everything the title pages, search and "More like this" need from TMDB:
@@ -230,9 +233,14 @@ object TmdbApi {
 
     /** Titles and people matching what you typed. */
     suspend fun search(query: String): Pair<List<Discover.Title>, List<PersonHit>> {
-        val results = (1..2).flatMap { p ->
-            try { Tmdb.get("search/multi", mapOf("query" to query, "page" to "$p", "include_adult" to "false"))?.get("results").arr()?.mapNotNull { it.obj() }.orEmpty() }
-            catch (e: Exception) { if (p == 1) throw e else emptyList() }
+        val results = coroutineScope {
+            (1..2).map { page -> async {
+                try {
+                    val response = Tmdb.get("search/multi", mapOf("query" to query, "page" to page.toString(), "include_adult" to "false"))
+                    requireNotNull(response?.get("results").arr()) { "Missing TMDB results" }.mapNotNull { it.obj() }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                  catch (e: Exception) { if (page == 1) throw e else emptyList() }
+            } }.awaitAll().flatten()
         }
         val titles = results.mapNotNull { title(it) }.distinctBy { (if (it.isTv) "t" else "m") + it.tmdbId }
         val people = results.filter { it.s("media_type") == "person" }.mapNotNull { p ->

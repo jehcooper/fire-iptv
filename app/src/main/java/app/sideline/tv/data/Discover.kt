@@ -212,7 +212,7 @@ object Discover {
     @Volatile private var cached: Triple<List<Movie>, List<Series>, Index>? = null
 
     /** Index for these lists; reuses the last one if the library hasn't changed. Call off the main thread. */
-    fun indexFor(movies: List<Movie>, series: List<Series>): Index {
+    @Synchronized fun indexFor(movies: List<Movie>, series: List<Series>): Index {
         cached?.let { (m, s, idx) -> if (m === movies && s === series) return idx }
         return Index(movies, series).also { cached = Triple(movies, series, it) }
     }
@@ -222,8 +222,7 @@ object Discover {
         scope.launch {
             kotlinx.coroutines.flow.combine(repo.movies, repo.series) { m, s -> m to s }
                 .collect { (m, s) ->
-                    if (!Tmdb.configured || (m.isEmpty() && s.isEmpty())) return@collect
-                    kotlinx.coroutines.delay(3_000)  // let start-up finish first
+                    if (m.isEmpty() && s.isEmpty()) return@collect
                     kotlinx.coroutines.withContext(Dispatchers.Default) { indexFor(m, s) }
                 }
         }
@@ -235,14 +234,21 @@ object Discover {
 
     class Index(movies: List<Movie>, series: List<Series>) {
         private val m: Map<String, List<Movie>> = movies.groupBy { norm(it.name) }
-        private val s: Map<String, Series> = series.associateBy { norm(it.name) }
+        private val shows = series.groupBy { norm(it.name) }
+
+        fun matches(clean: String): List<Any> {
+            if (clean.isBlank()) return emptyList()
+            val films = m.asSequence().filter { clean in it.key }.flatMap { it.value.asSequence() }.take(30)
+            val tv = shows.asSequence().filter { clean in it.key }.flatMap { it.value.asSequence() }.take(30)
+            return (films + tv).toList()
+        }
         fun movie(t: Title): Movie? {
             val cands = m[norm(t.title)] ?: return null
             val y = t.year.toIntOrNull() ?: return cands.first()
             // Same title, release year within a year (providers' years are often off by one).
             return cands.firstOrNull { it.year == null || kotlin.math.abs((it.year) - y) <= 1 }
         }
-        fun series(t: Title): Series? = s[norm(t.title)]
+        fun series(t: Title): Series? = shows[norm(t.title)]?.lastOrNull()
     }
 
     /** Rows for the screen; [onlyPlayable] hides titles that aren't in your library. */
