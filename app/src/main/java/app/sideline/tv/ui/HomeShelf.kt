@@ -13,6 +13,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.*
+import androidx.compose.foundation.lazy.LazyListState
 
 // The inner row scrolls to the card. Only the whole shelf, including the
 // heading and captions, should request vertical movement from Home.
@@ -24,8 +32,24 @@ internal class HomeShelfBounds : BringIntoViewResponder {
     override suspend fun bringChildIntoView(localRect: () -> Rect?) = Unit
 }
 
-internal fun LazyListScope.homeShelf(key: String, content: @Composable () -> Unit) {
-    item(key = key) { StableShelf(content) }
+@Composable
+internal fun HomeRow(state: LazyListState, content: @Composable () -> Unit) {
+    val request = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var bottom by remember { mutableStateOf(0) }
+    SafeEffect(focused, bottom) {
+        if (!focused || state.isScrollInProgress) return@SafeEffect
+        androidx.compose.runtime.withFrameNanos { }
+        if (focused && !state.isScrollInProgress && bottom > state.layoutInfo.viewportEndOffset)
+            request.bringIntoView()
+    }
+    Box(Modifier.fillMaxWidth().bringIntoViewRequester(request)
+        .onGloballyPositioned { if (focused) bottom = it.positionInParent().y.toInt() + it.size.height }
+        .onFocusChanged { focused = it.hasFocus }.focusGroup()) { content() }
+}
+
+internal fun LazyListScope.homeShelf(state: LazyListState, key: String, content: @Composable () -> Unit) {
+    item(key = key) { HomeRow(state) { StableShelf(content) } }
 }
 
 @Composable

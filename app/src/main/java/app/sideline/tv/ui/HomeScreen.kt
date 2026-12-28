@@ -147,7 +147,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
         for (shelf in layout.rows) {
             if (shelf in layout.hidden) continue
             when (shelf) {
-                Shelf.Continue -> if (progress.isNotEmpty()) homeShelf(key = shelf.name) {
+                Shelf.Continue -> if (progress.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         Text(shelf.label, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
@@ -157,7 +157,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Trakt -> if (upNext.isNotEmpty()) homeShelf(key = shelf.name) {
+                Shelf.Trakt -> if (upNext.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
@@ -165,7 +165,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Watchlist -> if (watchItems.isNotEmpty()) homeShelf(key = shelf.name) {
+                Shelf.Watchlist -> if (watchItems.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
@@ -178,7 +178,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Favourites -> if (favList.isNotEmpty()) homeShelf(key = shelf.name) {
+                Shelf.Favourites -> if (favList.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
@@ -186,7 +186,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Recent -> if (recentCh.isNotEmpty()) homeShelf(key = shelf.name) {
+                Shelf.Recent -> if (recentCh.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
@@ -194,7 +194,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Releases -> if (latestMovies.isNotEmpty()) homeShelf(key = shelf.name) {
+                Shelf.Releases -> if (latestMovies.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
@@ -202,7 +202,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Series -> if (yourSeries.isNotEmpty()) homeShelf(key = shelf.name) {
+                Shelf.Series -> if (yourSeries.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
@@ -210,7 +210,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Sports -> if (sports.isNotEmpty()) homeShelf(key = shelf.name) {
+                Shelf.Sports -> if (sports.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
@@ -220,16 +220,16 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Tables -> homeShelf(key = shelf.name) { StandingsSection(allGames, favTeams, leagueOpts) }
+                Shelf.Tables -> homeShelf(listState, key = shelf.name) { StandingsSection(allGames, favTeams, leagueOpts) }
             }
         }
-        item(key = "customize") {
+        item(key = "customize") { HomeRow(listState) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Chip("Customize Home", false, { editing = true })
                 Chip("Discover", false, { goTo(Tab.Discover) })
                 Chip("Sports", false, { goTo(Tab.Sports) })
             }
-        }
+        } }
     }
 
     openGame?.let { g -> GameSheet(g, onDismiss = { openGame = null }) }
