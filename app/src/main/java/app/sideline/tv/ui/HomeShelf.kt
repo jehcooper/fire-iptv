@@ -58,3 +58,7 @@ internal fun StableShelf(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().onSizeChanged { bounds.height = it.height }
         .bringIntoViewResponder(bounds)) { content() }
 }
+
+internal fun LazyListScope.homeShelf(key: String, content: @Composable () -> Unit) {
+    item(key = key) { StableShelf(content) }
+}
