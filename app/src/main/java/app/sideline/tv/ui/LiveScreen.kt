@@ -1,6 +1,12 @@
 package app.sideline.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalDensity
+import app.sideline.tv.data.FullGuide
+import app.sideline.tv.data.programmeAt
+import app.sideline.tv.data.programmeProgress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -306,19 +312,36 @@ fun LiveScreen() {
                                 ChannelLogo(c.logo, Modifier.fillMaxSize())
                             }
                             Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f).height(36.dp), verticalArrangement = Arrangement.Center) {
-                                Text(c.name, color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                // What's on now, in small text (from the full TV guide).
-                                val nowOn = remember(c.epgId, guideVersion, clock.value) {
-                                    if (c.epgId == app.sideline.tv.data.NO_GUIDE) null
-                                    else app.sideline.tv.data.FullGuide.nowOn(c.epgId, clock.value)
-                                }
-                                if (!nowOn.isNullOrBlank()) Text(nowOn, color = C.Faint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                            val now = clock.value
+                            val epg = c.epgId?.takeUnless { it == app.sideline.tv.data.NO_GUIDE }
+                            val schedule = remember(epg, guideVersion) { FullGuide.forChannel(epg) }
+                            val current = remember(schedule, now) { schedule?.let { programmeAt(it, now) } }
+                            val title = if (schedule == null) FullGuide.nowOn(epg, now) else current?.title
+                            ChannelListing(c.name, title, current?.let { programmeProgress(it, now) }, Modifier.weight(1f))
                             if (c.key in favs) Text("★", color = C.Gold, fontSize = 18.sp)
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Reserve the two text lines even before guide data arrives. Allow taller font metrics. */
+@Composable
+internal fun ChannelListing(channel: String, title: String?, fraction: Float?, modifier: Modifier = Modifier) {
+    val minimum = with(LocalDensity.current) { 34.sp.toDp() } + 4.dp
+    Column(modifier.heightIn(min = minimum), verticalArrangement = Arrangement.Center) {
+        Text(channel, color = C.Text, fontSize = 14.sp, lineHeight = 17.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!title.isNullOrBlank()) {
+            Text(title, color = C.Muted, fontSize = 12.sp, lineHeight = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            if (fraction == null) Spacer(Modifier.height(2.dp))
+            else Box(Modifier.fillMaxWidth().height(2.dp).progressSemantics(fraction)
+                .clip(RoundedCornerShape(1.dp)).background(C.Text.copy(alpha = .19f))) {
+                Spacer(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(C.Accent))
             }
         }
     }

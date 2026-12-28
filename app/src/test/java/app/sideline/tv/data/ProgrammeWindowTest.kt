@@ -19,4 +19,14 @@ class ProgrammeWindowTest {
         assertEquals(b to null, programmeWindow(items,25))
         assertEquals(null to null, programmeWindow(items,30))
     }
+    @Test fun progressUsesOnlyTheCurrentProgramme() {
+        val item = EpgItem("News","","",100,200)
+        assertNull(programmeProgress(item,99))
+        assertEquals(0f,programmeProgress(item,100))
+        assertEquals(.5f,programmeProgress(item,150))
+        assertEquals(.99f,programmeProgress(item,199))
+        assertNull(programmeProgress(item,200))
+        assertNull(programmeProgress(item.copy(end=100),100))
+        assertNull(programmeProgress(item.copy(end=90),100))
+    }
 }
