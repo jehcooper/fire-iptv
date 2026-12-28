@@ -3,6 +3,10 @@ gradle.beforeProject { project ->
     if (project.path == ':app') {
         project.pluginManager.withPlugin('com.android.application') {
             project.dependencies.add('testImplementation', 'junit:junit:4.13.2')
+            project.android.testOptions.unitTests.includeAndroidResources = true
+            project.dependencies.add('testImplementation', 'org.robolectric:robolectric:4.14.1')
+            project.dependencies.add('testImplementation', 'androidx.compose.ui:ui-test-junit4:1.8.1')
+            project.dependencies.add('testImplementation', 'androidx.compose.ui:ui-test-manifest:1.8.1')
         }
     }
 }
