@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.*
 import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
@@ -265,7 +266,11 @@ private fun TitlePage(page: Page.Title) {
     }
     fullPlot?.let { plot -> SynopsisDialog(title, plot) { fullPlot = null } }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+        if (e.type == KeyEventType.KeyDown && e.key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown))
+            initialFocus = false
+        false
+    }) {
         if (backdrop != null) {
             AsyncImage(model = backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.Bg.copy(alpha = 0.96f), .47f to C.Bg.copy(alpha=.84f), .62f to C.Bg.copy(alpha=.54f), .82f to C.Bg.copy(alpha=.12f))))
@@ -339,16 +344,18 @@ private fun TitlePage(page: Page.Title) {
                         val trailers = d?.trailers.orEmpty()
                         val id = tmdbId
                         val firstKind = when {
+                            libSeries != null && providerEps == null -> "pending"
                             libMovie != null || (libSeries != null && nextEp != null) -> "play"
                             trailers.isNotEmpty() -> "trailer"
+                            id != null && d == null && !lookedUp -> "pending"
                             id != null -> "watch"
                             else -> "back"
                         }
                         SafeEffect(firstKind) {
-                            if (initialFocus) {
+                            if (initialFocus && firstKind != "pending") {
                                 if (firstKind == "back") delay(200)
                                 androidx.compose.runtime.withFrameNanos { }
-                                if (first.tryFocus() && firstKind != "back") initialFocus = false
+                                if (initialFocus && first.tryFocus() && firstKind != "back") initialFocus = false
                             }
                         }
                         fun fm(kind: String) = if (kind == firstKind) Modifier.focusRequester(first) else Modifier
