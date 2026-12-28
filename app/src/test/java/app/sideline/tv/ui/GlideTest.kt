@@ -15,6 +15,13 @@ class GlideTest {
         assertEquals(222f, 340f - frameTravel(true, 118f), .001f)
     }
 
+    @Test fun removalUsesReplacementOrPrevious() {
+        val keys = listOf("a","b","c")
+        assertEquals(1, movedIndex(keys,listOf("a","c"),"b"))
+        assertEquals(1, movedIndex(keys,listOf("a","b"),"c"))
+        assertEquals(-1, movedIndex(listOf("a"), emptyList(), "a"))
+    }
+
     @Test fun earlyScrollWhilePosterIsStillFullyVisible() {
         // 900 wide, goal is a centre at 297. The third card starts at 340.
         assertEquals(118f, rowDistance(340f, 150f, 900f), .01f)

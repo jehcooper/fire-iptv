@@ -123,6 +123,26 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
     var layout by remember { mutableStateOf(HomeLayout.decode(homeStore.getString("homeRows", "").orEmpty())) }
     var editing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val rowTargets = remember { (Shelf.entries.map { it.name } + "customize").associateWith { androidx.compose.ui.focus.FocusRequester() } }
+    var continuing by remember { mutableStateOf(false) }
+    fun rowTarget(key: String) = Modifier.focusRequester(rowTargets.getValue(key))
+        .onFocusChanged { if (key == Shelf.Continue.name) continuing = it.hasFocus }
+    val removedRow = remember(progress.isEmpty()) {
+        if (progress.isEmpty() && continuing) listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == Shelf.Continue.name }?.index else null
+    }
+    SafeEffect(removedRow) {
+        if (removedRow == null) return@SafeEffect
+        androidx.compose.runtime.withFrameNanos { }
+        var index: Int = removedRow
+        while (index < listState.layoutInfo.totalItemsCount) {
+            listState.scrollToItem(index)
+            androidx.compose.runtime.withFrameNanos { }
+            val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+            if (item != null && item.size > 0 && rowTargets[item.key.toString()]?.tryFocus() == true) break
+            index++
+        }
+    }
     val heroPlay = remember { androidx.compose.ui.focus.FocusRequester() }
     var inList by remember { mutableStateOf(false) }
     var onBanner by remember { mutableStateOf(false) }
@@ -172,7 +192,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
         for (shelf in layout.rows) {
             if (shelf in layout.hidden) continue
             when (shelf) {
-                Shelf.Continue -> if (progress.isNotEmpty()) homeShelf(listState, key = shelf.name) {
+                Shelf.Continue -> if (progress.isNotEmpty()) homeShelf(listState, key = shelf.name, modifier = rowTarget(shelf.name)) {
                     Column {
                         Text(shelf.label, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         OrderedRow(progress.take(30), { it.key }, 12.dp, PaddingValues(6.dp)) { p ->
@@ -180,14 +200,14 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Trakt -> if (upNext.isNotEmpty()) homeShelf(listState, key = shelf.name) {
+                Shelf.Trakt -> if (upNext.isNotEmpty()) homeShelf(listState, key = shelf.name, modifier = rowTarget(shelf.name)) {
                     Column {
                         SectionTitle(shelf.label)
                         OrderedRow(upNext.take(20), { "un:${it.series.accountId}:${it.episode.id}" }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { u -> UpNextCard(u)
                         }
                     }
                 }
-                Shelf.Watchlist -> if (watchItems.isNotEmpty()) homeShelf(listState, key = shelf.name) {
+                Shelf.Watchlist -> if (watchItems.isNotEmpty()) homeShelf(listState, key = shelf.name, modifier = rowTarget(shelf.name)) {
                     Column {
                         SectionTitle(shelf.label)
                         OrderedRow(watchItems, { when (it) { is Movie -> "m" + it.key; is Series -> "s" + it.accountId + ":" + it.seriesId; else -> it.toString() } }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { x ->
@@ -198,35 +218,35 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Favourites -> if (favList.isNotEmpty()) homeShelf(listState, key = shelf.name) {
+                Shelf.Favourites -> if (favList.isNotEmpty()) homeShelf(listState, key = shelf.name, modifier = rowTarget(shelf.name)) {
                     Column {
                         SectionTitle(shelf.label)
                         OrderedRow(favList, { it.key }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { c -> OnNowCard(c, onClick = { Play.channel(ctx, c, favList) })
                         }
                     }
                 }
-                Shelf.Recent -> if (recentCh.isNotEmpty()) homeShelf(listState, key = shelf.name) {
+                Shelf.Recent -> if (recentCh.isNotEmpty()) homeShelf(listState, key = shelf.name, modifier = rowTarget(shelf.name)) {
                     Column {
                         SectionTitle(shelf.label)
                         OrderedRow(recentCh, { it.key }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { c -> OnNowCard(c, favourite = c.key in favCh, onClick = { Play.channel(ctx, c, recentCh) })
                         }
                     }
                 }
-                Shelf.Releases -> if (latestMovies.isNotEmpty()) homeShelf(listState, key = shelf.name) {
+                Shelf.Releases -> if (latestMovies.isNotEmpty()) homeShelf(listState, key = shelf.name, modifier = rowTarget(shelf.name)) {
                     Column {
                         SectionTitle(shelf.label)
                         OrderedRow(latestMovies, { it.key }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { m -> PosterCard(m.name, m.poster, onClick = { openMovie = m }, kind = "movie", playable = true, score = libraryScore(m), onMenu = { TitleOptions.show(OptTarget(movie = m)) })
                         }
                     }
                 }
-                Shelf.Series -> if (yourSeries.isNotEmpty()) homeShelf(listState, key = shelf.name) {
+                Shelf.Series -> if (yourSeries.isNotEmpty()) homeShelf(listState, key = shelf.name, modifier = rowTarget(shelf.name)) {
                     Column {
                         SectionTitle(shelf.label)
                         OrderedRow(yourSeries, { "${it.accountId}:${it.seriesId}" }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { s -> SeriesTile(s, onClick = { openSeries = s })
                         }
                     }
                 }
-                Shelf.Sports -> if (sports.isNotEmpty()) homeShelf(listState, key = shelf.name) {
+                Shelf.Sports -> if (sports.isNotEmpty()) homeShelf(listState, key = shelf.name, modifier = rowTarget(shelf.name)) {
                     Column {
                         SectionTitle(shelf.label)
                         OrderedRow(sports, { it.id }, 12.dp, PaddingValues(6.dp)) { g ->
@@ -234,10 +254,10 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                         }
                     }
                 }
-                Shelf.Tables -> homeShelf(listState, key = shelf.name) { StandingsSection(allGames, favTeams, leagueOpts) }
+                Shelf.Tables -> homeShelf(listState, key = shelf.name, modifier = rowTarget(shelf.name)) { StandingsSection(allGames, favTeams, leagueOpts) }
             }
         }
-        item(key = "customize") { HomeRow(listState) {
+        item(key = "customize") { HomeRow(listState, rowTarget("customize")) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Chip("Customize Home", false, { editing = true })
                 Chip("Discover", false, { goTo(Tab.Discover) })

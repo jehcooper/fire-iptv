@@ -169,7 +169,9 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     val detailsFirst = remember { FocusRequester() }
 
 
-    BackHandler(enabled = tables != null) { tables = null }
+    var restoreStandings by remember { mutableStateOf(false) }
+    val standingsButton = remember { FocusRequester() }
+    BackHandler(enabled = tables != null) { restoreStandings = true; tables = null }
     // Event channels ("NHL 03: Flames at Senators") are renamed daily, so use a fresh channel list.
     SafeEffect(Unit) { SidelineApp.repo.refreshLiveIfOlder(60 * 60_000L) }
 
@@ -286,6 +288,14 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     val entry = LocalEntry.current
     val target = remember { FocusRequester() }
     val actions = rememberLazyListState()
+    SafeEffect(restoreStandings, tables) {
+        if (restoreStandings && tables == null) {
+            actions.scrollToItem(7)
+            androidx.compose.runtime.withFrameNanos { }
+            standingsButton.tryFocus()
+            restoreStandings = false
+        }
+    }
     val vertical = rememberLazyListState()
     val matches = if (!listMode && hero != null && !hero.isFinal && tables == null) rememberMatches(hero) else null
     val watch = hero?.isLive == true && !matches.isNullOrEmpty()
@@ -357,7 +367,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                     item { CinemaAction("Customize"){customize=true} }
                     item { CinemaAction("${stateF.label}  ${counts[stateF] ?: 0} ▾", stateF != StateFilter.ALL, mark(5)) { picker = "state" } }
                     item { CinemaAction("${favF.label} ▾", favF != FavFilter.ALL, mark(6)) { picker = "fav" } }
-                    item { CinemaAction("Standings ▾") { picker = "tables" } }
+                    item { CinemaAction("Standings ▾", modifier = Modifier.focusRequester(standingsButton)) { picker = "tables" } }
                     item { CinemaAction("Settings") { goTo(Tab.Settings) } }
                 }
             }

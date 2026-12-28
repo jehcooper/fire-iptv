@@ -33,7 +33,7 @@ internal class HomeShelfBounds : BringIntoViewResponder {
 }
 
 @Composable
-internal fun HomeRow(state: LazyListState, content: @Composable () -> Unit) {
+internal fun HomeRow(state: LazyListState, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val request = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
     var bottom by remember { mutableStateOf(0) }
@@ -43,13 +43,13 @@ internal fun HomeRow(state: LazyListState, content: @Composable () -> Unit) {
         if (focused && !state.isScrollInProgress && bottom > state.layoutInfo.viewportEndOffset)
             request.bringIntoView()
     }
-    Box(Modifier.fillMaxWidth().bringIntoViewRequester(request)
+    Box(modifier.fillMaxWidth().bringIntoViewRequester(request)
         .onGloballyPositioned { if (focused) bottom = it.positionInParent().y.toInt() + it.size.height }
         .onFocusChanged { focused = it.hasFocus }.focusGroup()) { content() }
 }
 
-internal fun LazyListScope.homeShelf(state: LazyListState, key: String, content: @Composable () -> Unit) {
-    item(key = key) { HomeRow(state) { StableShelf(content) } }
+internal fun LazyListScope.homeShelf(state: LazyListState, key: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    item(key = key) { HomeRow(state, modifier) { StableShelf(content) } }
 }
 
 @Composable

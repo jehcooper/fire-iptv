@@ -55,7 +55,11 @@ internal fun movedIndex(before: List<String>, after: List<String>, focused: Stri
     if (focused == null) return -1
     val old = before.indexOf(focused)
     val new = after.indexOf(focused)
-    return if (old >= 0 && new != old) new else -1
+    return when {
+        old < 0 || old == new -> -1
+        new < 0 -> old.coerceAtMost(after.lastIndex)
+        else -> new
+    }
 }
 
 private class RowCursor {
@@ -78,13 +82,13 @@ internal fun <T> OrderedRow(data: List<T>, id: (T) -> String, gap: androidx.comp
     SafeEffect(keys) {
         if (moved < 0) return@SafeEffect
         val expected = keys[moved]
-        if (cursor.focused != null && cursor.focused != expected) return@SafeEffect
+        if (cursor.focused != null && cursor.focused != expected && keys.contains(cursor.focused.orEmpty())) return@SafeEffect
         val info = state.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { it.key == expected }
         if (moved == 0 || item == null || item.offset < 0 || item.offset + item.size > info.viewportEndOffset)
             state.scrollToItem(moved)
         withFrameNanos { }
-        if (cursor.focused == null) target.tryFocus()
+        if (cursor.focused == null || !keys.contains(cursor.focused.orEmpty())) target.tryFocus()
     }
     GlideRow(Arrangement.spacedBy(gap), padding, scrollState = state) {
         items(items.size, key = { keys[it] }) { index ->
