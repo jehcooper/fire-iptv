@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.*
@@ -26,6 +27,14 @@ import kotlinx.coroutines.*
 
 import app.sideline.tv.data.ClipVideo
 import app.sideline.tv.player.ClipPlayerActivity
+
+@Composable
+private fun reportFocus(): Modifier {
+    var active by remember { mutableStateOf(false) }
+    return Modifier.fillMaxWidth().onFocusChanged { active = it.isFocused }.focusable()
+        .then(if (active) Modifier.border(2.dp, C.Gold, RoundedCornerShape(6.dp)) else Modifier)
+        .padding(6.dp)
+}
 
 private fun Reel.external()=league!="nhl" && !url.contains(".mp4",true) && !url.contains(".m3u8",true)
 private fun Reel.duration()=if(length>0) "%d:%02d".format(length/60,length%60) else "▶"
@@ -181,7 +190,7 @@ internal suspend fun playReels(ctx:android.content.Context,items:List<Reel>) {
                                 when(tab) {
                                     "Lineups" -> {
                                         if(cast?.lineups.orEmpty().all { it.second.isEmpty() }) item {ArenaText("Lineups unavailable for this game.",14)}
-                                        cast?.lineups?.forEach { (team,names)-> item { ArenaText(team,17,C.Gold) };items(names){ ArenaText(it,14,m=Modifier.focusable()) } }
+                                        cast?.lineups?.forEach { (team,names)-> item { ArenaText(team,17,C.Gold) };items(names){ ArenaText(it,14,m=reportFocus()) } }
                                     }
                                     "Timeline" -> {
                                         if(cast?.timeline.isNullOrEmpty()) item {ArenaText("No plays reported yet.",14)}
@@ -189,7 +198,7 @@ internal suspend fun playReels(ctx:android.content.Context,items:List<Reel>) {
                                     }
                                     "Match stats" -> gamecastItems(live,cast)
                                     else -> item {
-                                        Column(Modifier.fillMaxWidth().focusable()) {
+                                        Column(reportFocus()) {
                                             if(cast!=null && cast.stats.isNotEmpty()) GcStats(live,cast,if(companionMode) 6 else 4)
                                             else { ArenaText(live.lastScoring.ifBlank { "Game information" },15,C.Gold,lines=2)
                                                 live.brief(System.currentTimeMillis(),false).forEach { ArenaText(it,14,lines=2) }
