@@ -44,9 +44,9 @@ object FullGuide {
     @Volatile private var nowOn: Map<String, String> = emptyMap()
 
     fun displayName(epgId: String?): String? = epgId?.lowercase()?.let { names[it] }
-    fun nowOn(epgId: String?): String? = epgId?.lowercase()?.let { id ->
-        val t = System.currentTimeMillis() / 1000
-        programmes[id]?.firstOrNull { t >= it.start && t < it.end }?.title ?: nowOn[id]
+    fun nowOn(epgId: String?, seconds: Long = System.currentTimeMillis() / 1000): String? = epgId?.lowercase()?.let { id ->
+        val schedule = programmes[id]
+        if (schedule == null) nowOn[id] else programmeAt(schedule, seconds)?.title
     }
     val hasNames: Boolean get() = names.isNotEmpty()
 

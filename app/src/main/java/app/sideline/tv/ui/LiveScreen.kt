@@ -274,6 +274,7 @@ fun LiveScreen() {
                 }
                 Spacer(Modifier.height(10.dp))
             }
+            val clock = rememberProgrammeClock()
             if (selected == SEARCH && searchProgrammes) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
                     if (progResults.isEmpty()) item {
@@ -281,7 +282,7 @@ fun LiveScreen() {
                             "Programme search uses the full TV guide (Settings → TV guide).", color = C.Muted, modifier = Modifier.padding(16.dp))
                     }
                     items((progResults).distinctBy { "${it.first.key}@${it.second.start}" }, key = { "${it.first.key}@${it.second.start}" }) { (c, item) ->
-                        ProgrammeRow(c, item, onClick = { pickProgramme(ctx, c, item, listOf(c)) })
+                        ProgrammeRow(c, item, now = clock.value, onClick = { pickProgramme(ctx, c, item, listOf(c)) })
                     }
                 }
                 return@Column
@@ -308,8 +309,11 @@ fun LiveScreen() {
                             Column(Modifier.weight(1f)) {
                                 Text(c.name, color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 // What's on now, in small text (from the full TV guide).
-                                val nowOn = if (c.epgId == app.sideline.tv.data.NO_GUIDE) null else app.sideline.tv.data.FullGuide.nowOn(c.epgId)
-                                if (!nowOn.isNullOrBlank()) Text(nowOn, color = C.Faint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val nowOn = remember(c.epgId, guideVersion, clock.value) {
+                                    if (c.epgId == app.sideline.tv.data.NO_GUIDE) null
+                                    else app.sideline.tv.data.FullGuide.nowOn(c.epgId, clock.value)
+                                }
+                                Text(nowOn.orEmpty(), color = C.Faint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (c.key in favs) Text("★", color = C.Gold, fontSize = 18.sp)
                         }
@@ -322,8 +326,7 @@ fun LiveScreen() {
 
 /** A programme search result: title, channel, time, and what OK will do. */
 @Composable
-fun ProgrammeRow(c: Channel, item: EpgItem, onClick: () -> Unit) {
-    val now = System.currentTimeMillis() / 1000
+fun ProgrammeRow(c: Channel, item: EpgItem, now: Long = System.currentTimeMillis() / 1000, onClick: () -> Unit) {
     val (tag, color) = when {
         now in item.start until item.end -> "ON NOW" to C.Live
         item.end <= now && c.hasArchive -> "CATCH-UP" to C.Gold
@@ -339,5 +342,14 @@ fun ProgrammeRow(c: Channel, item: EpgItem, onClick: () -> Unit) {
             }
             Pill(tag, color, if (color == C.Surface2 || color == C.Faint) C.Text else C.Bg)
         }
+    }
+}
+
+/** One ticking state per open list. Only the composed rows read its value. */
+@Composable
+internal fun rememberProgrammeClock() = produceSafe(System.currentTimeMillis() / 1000, Unit) {
+    while (true) {
+        delay(15_000L)
+        value = System.currentTimeMillis() / 1000
     }
 }

@@ -1333,6 +1333,8 @@ class PlayerActivity : ComponentActivity() {
      */
     @Composable
     private fun ChannelPanel() {
+        val clock = app.sideline.tv.ui.rememberProgrammeClock()
+        val guideVersion by app.sideline.tv.data.FullGuide.version.collectAsState()
         val favs by prefs.favChannels.collectAsState()
         val favOrder by prefs.favOrder.collectAsState()
         val hiddenCats by prefs.hiddenCats.collectAsState()
@@ -1381,7 +1383,7 @@ class PlayerActivity : ComponentActivity() {
                     Spacer(Modifier.width(16.dp))
                     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
                         items((list).distinctBy { it.key }, key = { it.key }) { c ->
-                            PanelChannelRow(c, c.key == cur?.key, c.key in favs,
+                            PanelChannelRow(c, c.key == cur?.key, c.key in favs, clock.value, guideVersion,
                                 modifier = if (c.key == cur?.key) Modifier.focusRequester(curFocus) else Modifier,
                                 onClick = {
                                     channelPanel = false
@@ -1408,13 +1410,12 @@ class PlayerActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun PanelChannelRow(c: Channel, playing: Boolean, fav: Boolean, modifier: Modifier, onClick: () -> Unit, onMenu: () -> Unit) {
-        var now by remember(c.key) { mutableStateOf<EpgItem?>(null) }
-        SafeEffect(c.key) {
-            delay(150) // let fast scrolling skip rows
-            val t = System.currentTimeMillis() / 1000
-            now = repo.epgCached(c).firstOrNull { t in it.start until it.end }
+    private fun PanelChannelRow(c: Channel, playing: Boolean, fav: Boolean, seconds: Long, guideVersion: Int, modifier: Modifier, onClick: () -> Unit, onMenu: () -> Unit) {
+        val schedule by app.sideline.tv.ui.produceSafe(emptyList<EpgItem>(), c.key, c.epgId, guideVersion) {
+            delay(150)
+            value = repo.epgCached(c)
         }
+        val now = app.sideline.tv.data.programmeAt(schedule, seconds)
         FocusCard(onClick = onClick, onMenu = onMenu, modifier = modifier.fillMaxWidth().height(62.dp), scaleOnFocus = 1.02f,
             shape = RoundedCornerShape(10.dp)) { _ ->
             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1429,7 +1430,7 @@ class PlayerActivity : ComponentActivity() {
                     val p = now
                     if (p != null) {
                         Text(p.title, color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val frac = ((System.currentTimeMillis() / 1000 - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)).fracIn(0f, 1f)
+                        val frac = ((seconds - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)).fracIn(0f, 1f)
                         Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(2.dp).background(C.Surface2)) {
                             Box(Modifier.fillMaxWidth(frac).height(2.dp).background(C.Accent))
                         }

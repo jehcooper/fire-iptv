@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProgrammeWindowTest {
+    @Test fun visibleRowChangesAtTheExactBoundary() {
+        val list = listOf(EpgItem("Old","","",0,60), EpgItem("New","","",60,120))
+        assertEquals("Old", programmeAt(list,59)?.title)
+        assertEquals("New", programmeAt(list,60)?.title)
+        assertNull(programmeAt(list,120))
+    }
     @Test fun switchOnlyAtStartAndNeverCallTheFutureNow() {
         val a = EpgItem("A","","",10,20)
         val b = EpgItem("B","","",25,30)
