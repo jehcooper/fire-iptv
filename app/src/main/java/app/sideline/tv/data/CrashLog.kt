@@ -15,7 +15,9 @@ import java.io.File
  * Shown in Settings → About and on the phone remote page. The last 12 entries are kept.
  */
 object CrashLog {
-    data class Entry(val time: Long, val build: Int, val kind: String, val where: String, val text: String)
+    data class Entry(val time: Long, val build: Int, val kind: String, val where: String, val text: String, val count: Int = 1) {
+        val label get() = if (count > 1) "$kind ×$count" else kind
+    }
 
     private lateinit var file: File
     private var build = 0
@@ -47,13 +49,13 @@ object CrashLog {
     @Synchronized
     fun note(kind: String, where: String, text: String) {
         if (!::file.isInitialized) return
-        save((listOf(Entry(System.currentTimeMillis(), build, kind, where, text)) + _entries.value).take(12))
+        save(merge(_entries.value, Entry(System.currentTimeMillis(), build, kind, where, text)))
     }
 
     private fun save(list: List<Entry>) {
         _entries.value = list
         try {
-            file.writeText(list.joinToString(SEP) { "${it.time}|${it.build}|${it.kind}|${it.where}\n${it.text}" })
+            file.writeText(encode(list))
         } catch (_: Exception) {}
     }
 
@@ -64,27 +66,36 @@ object CrashLog {
     fun record(e: Throwable, kind: String, where: String) {
         if (!::file.isInitialized) return
         val trace = e.stackTraceToString().lines().take(28).joinToString("\n")
-        // The same problem again within a minute: don't fill the log with copies.
-        _entries.value.firstOrNull()?.let { last ->
-            if (last.kind == kind && last.text.lineSequence().firstOrNull() == trace.lineSequence().firstOrNull() &&
-                System.currentTimeMillis() - last.time < 60_000) return
+        save(merge(_entries.value, Entry(System.currentTimeMillis(), build, kind, where, trace)))
+    }
+
+    internal fun merge(old: List<Entry>, entry: Entry): List<Entry> {
+        val signature = entry.text.lineSequence().take(5).toList()
+        val (same, other) = old.partition {
+            it.build == entry.build && it.kind == entry.kind && it.text.lineSequence().take(5).toList() == signature
         }
-        val entry = Entry(System.currentTimeMillis(), build, kind, where, trace)
-        save((listOf(entry) + _entries.value).take(12))
+        return listOf(entry.copy(count = entry.count + same.sumOf { it.count })) + other.take(11)
+    }
+
+    internal fun encode(list: List<Entry>) = list.joinToString(SEP) {
+        "${it.time}|${it.build}|${it.kind}|${it.where}|${it.count}\n${it.text}"
+    }
+
+    internal fun decode(raw: String) = raw.split(SEP).mapNotNull { block ->
+        val head = block.substringBefore('\n').split('|')
+        if (head.size < 4) null
+        else Entry(head[0].toLongOrNull() ?: 0, head[1].toIntOrNull() ?: 0, head[2], head[3],
+            block.substringAfter('\n', ""), head.getOrNull(4)?.toIntOrNull()?.coerceAtLeast(1) ?: 1)
     }
 
     private fun load(): List<Entry> = try {
-        if (!file.exists()) emptyList() else file.readText().split(SEP).mapNotNull { block ->
-            val head = block.substringBefore('\n').split('|')
-            if (head.size < 4) null
-            else Entry(head[0].toLongOrNull() ?: 0, head[1].toIntOrNull() ?: 0, head[2], head[3], block.substringAfter('\n', ""))
-        }
+        if (!file.exists()) emptyList() else decode(file.readText())
     } catch (e: Exception) { emptyList() }
 
     fun clear() { _entries.value = emptyList(); try { file.delete() } catch (_: Exception) {} }
 
     /** Plain-text copy (phone page). */
     fun asText(): String = _entries.value.joinToString("\n\n") { e ->
-        "${java.text.SimpleDateFormat("d MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(e.time))} · build ${e.build} · ${e.kind} · ${e.where}\n${e.text}"
+        "${java.text.SimpleDateFormat("d MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(e.time))} · build ${e.build} · ${e.label} · ${e.where}\n${e.text}"
     }.ifBlank { "No problems recorded." }
 }

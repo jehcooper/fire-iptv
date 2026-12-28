@@ -1136,7 +1136,7 @@ private fun ProblemLogDialog(onDismiss: () -> Unit) {
                                     .onFocusChanged { f = it.isFocused }.focusable()
                                     .background(if (f) C.Surface2 else Color.Transparent, RoundedCornerShape(8.dp)).padding(10.dp)) {
                                     if (j == 0) Text(java.text.SimpleDateFormat("d MMM yyyy, h:mm:ss a", java.util.Locale.getDefault()).format(java.util.Date(e.time)) +
-                                        " · build ${e.build} · ${e.kind} · ${e.where}",
+                                        " · build ${e.build} · ${e.label} · ${e.where}",
                                         color = if (e.kind.startsWith("Crash")) C.Gold else C.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                     Text(part.joinToString("\n"), color = C.Muted, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
                                 }
