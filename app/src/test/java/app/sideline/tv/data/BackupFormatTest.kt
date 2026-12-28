@@ -12,6 +12,16 @@ class BackupFormatTest {
     }
     private val snapshot = Snapshot(data, mapOf("p2" to byteArrayOf(1,2,3)))
 
+    @Test fun missingPhotoUsesBuiltInIconOnlyInExport() {
+        val original = snapshot.copy(photos = emptyMap())
+        var restored: Snapshot? = null
+        BackupFormat.restore(BackupFormat.export(original)) { restored = it }
+        val result = requireNotNull(restored)
+        assertEquals("a:1", BackupFormat.people(result.stores.getValue("profiles"))[1].avatar)
+        assertEquals("photo", BackupFormat.people(original.stores.getValue("profiles"))[1].avatar)
+        assertEquals(data["resume_p_p2"], result.stores["resume_p_p2"])
+    }
+
     @Test fun roundTrip() {
         val result = BackupFormat.decode(BackupFormat.encode(snapshot))
         assertEquals(data, result.stores)

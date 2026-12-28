@@ -1,6 +1,7 @@
 package app.sideline.tv.data
 
 import kotlinx.serialization.json.*
+import kotlinx.serialization.encodeToString
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -61,6 +62,20 @@ internal object BackupFormat {
     private fun checksum(body: JsonObject) = java.util.zip.CRC32().apply {
         update(body.toString().toByteArray())
     }.value
+
+    /** Only repair the exported copy. Existing backups still undergo strict validation. */
+    fun export(snapshot: Snapshot): String {
+        val store = snapshot.stores.getValue("profiles")
+        val profiles = people(store)
+        val repaired = profiles.mapIndexed { index, profile ->
+            if (profile.avatar == "photo" && profile.id !in snapshot.photos)
+                profile.copy(avatar = "a:" + (index % Profiles.BUILT_IN))
+            else profile
+        }
+        if (repaired == profiles) return encode(snapshot)
+        val updated = store + ("list" to Json.encodeToString(repaired))
+        return encode(snapshot.copy(stores = snapshot.stores + ("profiles" to updated)))
+    }
 
     fun encode(snapshot: Snapshot): String {
         val body = buildJsonObject {

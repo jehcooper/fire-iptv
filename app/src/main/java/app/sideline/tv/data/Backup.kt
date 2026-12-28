@@ -31,9 +31,9 @@ object Backup {
         val people = BackupFormat.people(profiles)
         val stores = BackupFormat.names(people).associateWith { if (it == "profiles") profiles else read(ctx, it) }
         val photos = people.mapNotNull { person ->
-            Profiles.photoFile(person.id).takeIf { it.isFile }?.let { person.id to it.readBytes() }
+            Profiles.photoFile(person.id).takeIf { it.isFile && it.length() > 0 }?.let { person.id to it.readBytes() }
         }.toMap()
-        return BackupFormat.encode(Snapshot(stores, photos))
+        return BackupFormat.export(Snapshot(stores, photos))
     }
 
     @Suppress("UNCHECKED_CAST")
