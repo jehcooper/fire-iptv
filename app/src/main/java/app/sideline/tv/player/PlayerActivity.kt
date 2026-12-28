@@ -14,6 +14,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -1606,7 +1607,12 @@ class PlayerActivity : ComponentActivity() {
             val score = app.sideline.tv.ui.libraryScore(item?.movie, series)
             val d = (details ?: score?.let { MovieInfo(title = title) })?.copy(
                 rating = score?.let { "%.1f".format(it) }.orEmpty())
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(C.Bg.copy(alpha = 242f/255), C.Bg.copy(alpha = 217f/255), C.Bg.copy(alpha = 128f/255))))) {
+            Box(Modifier.fillMaxSize().drawWithCache {
+                // The content row ends 64 dp before the right edge.
+                val cover = Brush.horizontalGradient(listOf(C.Bg.copy(alpha = .95f), C.Bg.copy(alpha = .50f)),
+                    startX = (size.width - 64.dp.toPx()).coerceAtLeast(0f), endX = size.width)
+                onDrawBehind { drawRect(cover) }
+            }) {
                 Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 64.dp, top = 56.dp, bottom = 40.dp)) {
                     if (d?.poster != null) {
                         AsyncImage(model = d.poster, contentDescription = null, contentScale = ContentScale.Crop,
