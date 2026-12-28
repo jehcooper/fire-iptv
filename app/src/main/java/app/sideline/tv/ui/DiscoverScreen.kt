@@ -102,7 +102,15 @@ fun DiscoverScreen(goTo: (Tab) -> Unit) {
     }
     val hero = readyRows.firstOrNull()?.items?.firstOrNull { it.t.backdrop != null }
     LazyColumn(contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        if (hero != null) item { Hero(hero, onClick = { open(hero) }) }
+        if (hero != null) item {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            StableShelf {
+                Hero(hero, onClick = {
+                    val movie = hero.movie
+                    if (movie != null) app.sideline.tv.player.Play.movie(context, movie) else open(hero)
+                })
+            }
+        }
         item {
             Row(Modifier.padding(horizontal = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Chip(if (onlyPlayable) "✓ Only what I can play" else "Showing everything", onlyPlayable, onClick = { onlyPlayable = !onlyPlayable })
@@ -168,7 +176,7 @@ private fun Hero(i: Discover.Item, onClick: () -> Unit) {
                 .joinToString("  ·  "), color = C.Muted, fontSize = 14.sp)
             Text(i.t.overview, color = C.Text, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(12.dp))
-            Chip(if (i.playable) "▶ Watch" else "More info", true, onClick = onClick)
+            Chip(if (i.movie != null) "▶ Watch" else if (i.series != null) "View series" else "More info", true, onClick = onClick)
         }
     }
 }
