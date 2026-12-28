@@ -228,6 +228,7 @@ private fun TitlePage(page: Page.Title) {
     val nextEp = target ?: providerEps.orEmpty().maxWithOrNull(compareBy({ it.season }, { it.number }))
     var chosenSeason by remember(libKey, nextEp?.id) { mutableStateOf<Int?>(null) }
     val season = chosenSeason ?: nextEp?.season ?: seasonNums.firstOrNull() ?: 1
+    val selectedTab = remember { FocusRequester() }
     val selectedSeason = remember { FocusRequester() }
     val selectedIndex = seasonNums.indexOf(season).coerceAtLeast(0)
     val seasonRow = androidx.compose.foundation.lazy.rememberLazyListState(selectedIndex)
@@ -437,7 +438,8 @@ private fun TitlePage(page: Page.Title) {
                 Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     listOf("Episodes","Cast & Crew","More Like This").forEach { tab ->
                         DetailAction(tab,section==tab,{section=tab},
-                            modifier = if (section == "Episodes") seasonLink(Key.DirectionDown) else Modifier, compact=true)
+                            modifier = (if (section == "Episodes") seasonLink(Key.DirectionDown) else Modifier)
+                                .then(if (section == tab) Modifier.focusRequester(selectedTab) else Modifier), compact=true)
                     }
                 }
             }
@@ -460,7 +462,8 @@ private fun TitlePage(page: Page.Title) {
                         items(seasonNums, key = { it }) { n ->
                             val name = d?.seasons?.firstOrNull { it.number == n }?.name?.takeIf { it.isNotBlank() } ?: if (n == 0) "Specials" else "Season $n"
                             DetailAction(name, n == season, onClick = { chosenSeason = n },
-                                modifier = if (n == season) Modifier.focusRequester(selectedSeason) else Modifier, compact = true)
+                                modifier = Modifier.focusProperties { up = selectedTab.orDefault() }
+                                    .then(if (n == season) Modifier.focusRequester(selectedSeason) else Modifier), compact = true)
                         }
                     }
                 }
