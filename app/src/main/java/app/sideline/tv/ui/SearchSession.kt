@@ -31,16 +31,18 @@ internal class SearchSession(val query: String) {
     fun update(change: (SearchResults) -> SearchResults) {
         val next = change(results)
         val order = buildList {
-            addAll(results.order)
             if (next.lib.isNotEmpty()) add("lib")
+            addAll(results.order.filterNot { it == "lib" })
             if (next.titles.isNotEmpty()) add("titles")
             if (next.people.isNotEmpty()) add("people")
             if (next.genres.isNotEmpty() || next.keywords.isNotEmpty()) add("tags")
         }.distinct()
         results = next.copy(order = order, keywordsFirst = results.keywordsFirst || (next.keywords.isNotEmpty() && next.genres.isEmpty()))
     }
-    fun library(items: List<Any>) = update {
-        it.copy(lib = (it.lib + items).distinctBy(::searchKey), localDone = true)
+    fun library(items: List<Any>, done: Boolean = true) = update {
+        it.copy(lib = (it.lib + items).distinctBy(::searchKey).sortedByDescending { item ->
+            Discover.norm(when (item) { is Movie -> item.name; is Series -> item.name; else -> "" }) == Discover.norm(query)
+        }, localDone = done)
     }
     fun failure(message: String) = update { it.copy(error = message) }
 }

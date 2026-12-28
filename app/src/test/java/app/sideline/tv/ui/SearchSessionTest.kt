@@ -25,15 +25,26 @@ class SearchSessionTest {
         assertSame(displayed,second.results)
         assertNull(second.results.error)
     }
-    @Test fun lateRowsAndCreditsAppendWithoutReordering() {
+    @Test fun lateLibraryPrecedesTags() {
         val session = SearchSession("john")
         session.update { it.copy(genres=listOf(TmdbApi.Genre("1","Comedy",false))) }
         session.library(listOf(hit))
         session.library(listOf(hit.copy(streamId=2),hit))
-        assertEquals(listOf("tags","lib"),session.results.order)
+        assertEquals(listOf("lib","tags"),session.results.order)
         assertEquals(listOf(hit,hit.copy(streamId=2)),session.results.lib)
     }
 
+    @Test fun exactSeriesWinsEvenAfterThirtyPartialMatches() {
+        val series = Series("a",2,"South Park",null,"",null,null)
+        val films = List(40) { hit.copy(streamId=it,name="South Park Movie $it") }
+        val session = SearchSession("south park")
+        session.library(emptyList(), done=false)
+        assertFalse(session.results.localDone)
+        session.library(Discover.Index(films,listOf(series)).matches("south park"))
+        session.update { it.copy(genres=listOf(TmdbApi.Genre("1","Comedy",false))) }
+        assertEquals("lib",session.results.order.first())
+        assertEquals(series,session.results.lib.first())
+    }
     @Test fun compareLocalSearchOnSyntheticLibrary() {
         val movies = List(36785) { hit.copy(streamId=it,name="Feature $it (2024) HD") }
         val series = List(3786) { Series("a",it,when(it) {

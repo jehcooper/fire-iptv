@@ -72,11 +72,16 @@ fun SearchScreen() {
     val first = r.order.firstOrNull()
     var credits by remember(session) { mutableStateOf(emptyList<Discover.Title>()) }
     val latestIndex by androidx.compose.runtime.rememberUpdatedState(index)
-    SafeEffect(session, index) {
+    val updating by app.sideline.tv.SidelineApp.repo.loading.collectAsState()
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    SafeEffect(session, first) {
+        if (first == "lib" && !navigation.inResults) list.scrollToItem(0)
+    }
+    SafeEffect(session, index, updating) {
         if (q.length < 2 || index == null) return@SafeEffect
         session.library(timedSearch("library") {
             withContext(Dispatchers.Default) { index.matches(Discover.norm(q)) }
-        })
+        }, done = !updating)
     }
     SafeEffect(session, genres) {
         if (q.length >= 2) session.update { it.copy(genres = genres.filter { g -> g.name.contains(q, true) }) }
@@ -120,7 +125,8 @@ fun SearchScreen() {
         Spacer(Modifier.size(12.dp))
 
         androidx.compose.runtime.key(session) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 80.dp)) {
+        if (q.length >= 2 && !r.localDone) Text("Checking your library…", color = C.Muted, fontSize = 14.sp)
+        LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 80.dp)) {
             if (query.trim().length < 2) {
                 if (!Tmdb.configured) item { Text("Add a TMDB key in Settings to search actors, genres and everything that isn't in your library.", color = C.Muted) }
                 else if (genres.isEmpty()) item { Text(Tmdb.lastError.value ?: "Loading genres…", color = C.Muted) }
@@ -206,7 +212,7 @@ fun SearchScreen() {
                 }
                 }
                 if (r.error != null) item(key = "error") { Text(r.error, color = C.Gold, fontSize = 14.sp) }
-                if (r.lib.isEmpty() && r.titles.isEmpty() && r.people.isEmpty() && r.keywords.isEmpty() && r.genres.isEmpty() && r.error == null)
+                if (r.localDone && r.remoteDone && r.lib.isEmpty() && r.titles.isEmpty() && r.people.isEmpty() && r.keywords.isEmpty() && r.genres.isEmpty() && r.error == null)
                     item { Text("Nothing found for “$query”.", color = C.Muted) }
             }
         }
@@ -231,7 +237,9 @@ private fun GenreChip(g: TmdbApi.Genre, modifier: Modifier) {
     })
 }
 
-private class SearchFocus {
+internal class SearchFocus {
+    private var active: FocusRequester? = null
+    val inResults get() = active != null
     private var first: FocusRequester? = null
     private var previous: FocusRequester? = null
 
@@ -247,6 +255,6 @@ private class SearchFocus {
             if (leading) first = request
             onDispose { if (first === request) first = null }
         }
-        return Modifier.focusRequester(request).onFocusChanged { if (it.hasFocus) previous = request }
+        return Modifier.focusRequester(request).onFocusChanged { if (it.hasFocus) { previous = request; active = request } else if (active === request) active = null }
     }
 }

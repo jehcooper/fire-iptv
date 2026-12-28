@@ -124,8 +124,9 @@ fun PagesHost() {
 fun rememberLibraryIndex(): Discover.Index? {
     val movies by SidelineApp.repo.movies.collectAsState()
     val series by SidelineApp.repo.series.collectAsState()
-    val idx by produceSafe(Discover.cachedIndex(movies, series), movies, series) {
-        value = withContext(Dispatchers.Default) { Discover.indexFor(movies, series) }
+    var idx by remember(movies, series) { mutableStateOf(Discover.cachedIndex(movies, series)) }
+    SafeEffect(movies, series) {
+        idx = withContext(Dispatchers.Default) { Discover.indexFor(movies, series) }
     }
     return idx
 }

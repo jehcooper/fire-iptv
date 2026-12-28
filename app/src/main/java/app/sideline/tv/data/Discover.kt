@@ -238,9 +238,11 @@ object Discover {
 
         fun matches(clean: String): List<Any> {
             if (clean.isBlank()) return emptyList()
-            val films = m.asSequence().filter { clean in it.key }.flatMap { it.value.asSequence() }.take(30)
-            val tv = shows.asSequence().filter { clean in it.key }.flatMap { it.value.asSequence() }.take(30)
-            return (films + tv).toList()
+            val films = m.asSequence().filter { clean != it.key && clean in it.key }.flatMap { it.value.asSequence() }.take(30)
+            val tv = shows.asSequence().filter { clean != it.key && clean in it.key }.flatMap { it.value.asSequence() }.take(30)
+            val exactFilms = m[clean].orEmpty().take(30)
+            val exactShows = shows[clean].orEmpty().take(30)
+            return exactFilms + exactShows + films.take(30 - exactFilms.size) + tv.take(30 - exactShows.size)
         }
         fun movie(t: Title): Movie? {
             val cands = m[norm(t.title)] ?: return null
