@@ -283,7 +283,10 @@ class PlayerActivity : ComponentActivity() {
                     steadyJob?.cancel()
                     if (state == Player.STATE_READY && live) steadyJob = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) { delay(30_000); retries = 0 }
                     if (state == Player.STATE_READY && !live && !traktStarted && player.playWhenReady) traktScrobble("start")
-                    if (state == Player.STATE_ENDED && !live) { saveResume(); traktScrobble("stop") }
+                    if (state == Player.STATE_ENDED && !live && !catchUp && vodItem != null && !inactive && !isFinishing) {
+                        completeVod()
+                        if (nextLabel == null || countdown?.isActive != true) finish()
+                    }
                     if (state == Player.STATE_ENDED && live && !catchUp) handleFailure("ended")
                 } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "player event: onPlaybackStateChanged") }
             }
@@ -810,24 +813,35 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    private var finalised = false
+    private fun completeVod() {
+        if (finalised) return
+        saveResume()
+        traktScrobble("stop")
+        finalised = true
+    }
+
     private fun playNext() {
         val (e, sr) = nextEp ?: return
         stopCountdown()
         nextCancelled = true
-        saveResume()
-        traktScrobble("stop")
+        completeVod()
         Play.episode(this, e, sr.name, sr.seriesId, sr.cover)
         finish()
     }
 
-    private fun cancelNext() { stopCountdown(); nextCancelled = true; flash("Staying on this episode") }
+    private fun cancelNext() {
+        stopCountdown()
+        nextCancelled = true
+        if (finalised) finish() else flash("Staying on this episode")
+    }
 
     private fun doSkip() {
         val s = segs ?: return
         when (skipLabel) {
             "Skip intro" -> s.intro?.let { player.seekTo(it.endMs) }
             "Skip recap" -> s.recap?.let { player.seekTo(it.endMs) }
-            "Skip credits" -> { saveResume(); traktScrobble("stop"); finish() }
+            "Skip credits" -> { completeVod(); finish() }
         }
         skipLabel = null
     }
@@ -1038,6 +1052,7 @@ class PlayerActivity : ComponentActivity() {
         foreground = false
         if (nextLabel != null) nextCancelled = true
         stopCountdown()
+        if (finalised && !isFinishing) finish()
         super.onPause()
         wakeLock?.let { if (it.isHeld) it.release() }
         if (!::player.isInitialized) return
@@ -1053,6 +1068,7 @@ class PlayerActivity : ComponentActivity() {
         return if (d > 0) (player.currentPosition.toFloat() / d).fracIn(0f, 1f) else 0f
     }
     private fun traktScrobble(action: String) {
+        if (finalised) return
         val v = vodItem ?: return
         if (live) return
         if (action == "start") traktStarted = true else if (!traktStarted) return
@@ -1060,6 +1076,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun saveResume() {
+        if (finalised) return
         vodKey?.let { k ->
             val pos = player.currentPosition
             val dur = player.duration
