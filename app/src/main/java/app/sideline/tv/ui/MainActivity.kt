@@ -229,7 +229,7 @@ private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -
         }
         order.forEach { t ->
             var active by remember { mutableStateOf(false) }
-            val explicit = t in listOf(Tab.Movies, Tab.Series, Tab.Live, Tab.Sports)
+            val explicit = t in listOf(Tab.Home, Tab.Movies, Tab.Series, Tab.Live, Tab.Sports)
             fun enter() {
                 select(t)
                 entry.initialSports = t == Tab.Sports

@@ -63,10 +63,15 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
     var openMovie by remember { mutableStateOf<app.sideline.tv.data.Movie?>(null) }
     var openSeries by remember { mutableStateOf<app.sideline.tv.data.Series?>(null) }
 
+    val entry = LocalEntry.current
     if (accounts.isEmpty()) {
+        val settings = remember { androidx.compose.ui.focus.FocusRequester() }
+        SafeEffect(entry.pending) {
+            if (entry.pending == Tab.Home && settings.tryFocus()) entry.pending = null
+        }
         Column(Modifier.fillMaxSize()) {
             EmptyState("Welcome to Empire TV", "Add your IPTV logins in Settings to get started.")
-            Chip("Open Settings", selected = true, onClick = { goTo(Tab.Settings) }, modifier = Modifier.padding(start = 48.dp))
+            Chip("Open Settings", selected = true, onClick = { goTo(Tab.Settings) }, modifier = Modifier.padding(start = 48.dp).focusRequester(settings))
         }
         return
     }
@@ -124,7 +129,6 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
     var layout by remember { mutableStateOf(HomeLayout.decode(homeStore.getString("homeRows", "").orEmpty())) }
     var editing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    val entry = LocalEntry.current
     val openingTop = remember { entry.homeTop }
     SafeEffect(entry.homeTop) {
         if (entry.homeTop != openingTop) {
@@ -153,6 +157,22 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
         }
     }
     val heroPlay = remember { androidx.compose.ui.focus.FocusRequester() }
+    SafeEffect(entry.pending, latestMovies.isEmpty()) {
+        if (entry.pending != Tab.Home) return@SafeEffect
+        listState.scrollToItem(0)
+        androidx.compose.runtime.withFrameNanos { }
+        if (entry.pending != Tab.Home) return@SafeEffect
+        if (heroPlay.tryFocus()) {
+            entry.pending = null
+            return@SafeEffect
+        }
+        if (latestMovies.isEmpty()) {
+            val first = listState.layoutInfo.visibleItemsInfo.firstOrNull {
+                it.size > 0 && it.key.toString() in rowTargets
+            }
+            if (first != null && rowTargets[first.key.toString()]?.tryFocus() == true) entry.pending = null
+        }
+    }
     var inList by remember { mutableStateOf(false) }
     var onBanner by remember { mutableStateOf(false) }
     val scope = rememberSafeScope()
