@@ -519,6 +519,7 @@ class PlayerActivity : ComponentActivity() {
 
     private var inactive = false
     internal fun stopForHandoff() {
+        stopCountdown()
         inactive = true
         stallJob?.cancel(); reconnectJob?.cancel(); steadyJob?.cancel()
         stopTimeshift()
@@ -781,25 +782,45 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    private var countdown: Job? = null
+    private var foreground = false
+
+    private fun stopCountdown() {
+        countdown?.cancel()
+        countdown = null
+        nextLabel = null
+    }
+
     private fun startCountdown() {
+        if (!foreground || inactive || isFinishing || countdown?.isActive == true) return
         val (e, _) = nextEp ?: return
         nextLabel = "S${e.season} E${e.number} · ${e.title}"
-        lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
-            for (sec in 10 downTo 1) { if (nextLabel == null) return@launch; nextIn = sec; delay(1000) }
-            if (nextLabel != null) playNext()
+        nextIn = 10
+        countdown = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
+            val timer = EpisodeTimer()
+            while (foreground && !inactive && !isFinishing && nextLabel != null) {
+                delay(100)
+                if (!foreground || inactive || isFinishing || nextLabel == null) return@launch
+                nextIn = timer.tick(player.playWhenReady && !paused)
+                if (nextIn == 0) {
+                    playNext()
+                    return@launch
+                }
+            }
         }
     }
 
     private fun playNext() {
         val (e, sr) = nextEp ?: return
-        nextLabel = null
+        stopCountdown()
+        nextCancelled = true
         saveResume()
         traktScrobble("stop")
         Play.episode(this, e, sr.name, sr.seriesId, sr.cover)
         finish()
     }
 
-    private fun cancelNext() { nextLabel = null; nextCancelled = true; flash("Staying on this episode") }
+    private fun cancelNext() { stopCountdown(); nextCancelled = true; flash("Staying on this episode") }
 
     private fun doSkip() {
         val s = segs ?: return
@@ -1014,6 +1035,9 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        foreground = false
+        if (nextLabel != null) nextCancelled = true
+        stopCountdown()
         super.onPause()
         wakeLock?.let { if (it.isHeld) it.release() }
         if (!::player.isInitialized) return
@@ -1065,6 +1089,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         if (::player.isInitialized) player.play()
     }
 
@@ -1098,6 +1123,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        stopCountdown()
         metrics?.finish()
         super.onDestroy()
         stopTimeshift()
