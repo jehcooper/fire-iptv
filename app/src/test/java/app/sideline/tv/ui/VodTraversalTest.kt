@@ -2,7 +2,10 @@ package app.sideline.tv.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import org.robolectric.Robolectric
 import androidx.compose.ui.input.key.Key
 import app.sideline.tv.SidelineApp
 import app.sideline.tv.data.*
@@ -16,7 +19,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "w960dp-h540dp-land-mdpi", application = SidelineApp::class)
 class VodTraversalTest {
-    @get:Rule val ui = createComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
     @Test fun movies() = traverse(false)
     @Test fun series() = traverse(true)
 
@@ -32,7 +35,8 @@ class VodTraversalTest {
         SidelineApp.progress.update(ProgressEntry("test",kind,"a","Resume",position=120000,
             duration=3600000,updated=System.currentTimeMillis(),streamId=1,seriesId=1))
         val entry = TabEntry().apply { pending = if (series) Tab.Series else Tab.Movies }
-        ui.setContent {
+        val host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        host.get().setContent {
             CompositionLocalProvider(LocalEntry provides entry) {
                 SidelineTheme { if (series) SeriesScreen() else MoviesScreen() }
             }
@@ -51,5 +55,6 @@ class VodTraversalTest {
             labels.drop(1).forEach { move(Key.DirectionDown,it) }
             labels.dropLast(1).asReversed().forEach { move(Key.DirectionUp,it) }
         }
+        host.close()
     }
 }
