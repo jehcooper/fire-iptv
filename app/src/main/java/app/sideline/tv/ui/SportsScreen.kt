@@ -149,7 +149,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     }
     val source=if(date=="") scores else schedule.orEmpty()
     val candidates=remember(source){source.values.flatten().distinctBy { it.id }.filterNot { it.isFinal }}
-    var playable by remember(rev,watching,date){mutableStateOf<Set<String>?>(null)}
+    var playable by remember(watching,date){mutableStateOf<Set<String>?>(null)}
     SafeEffect(watching,rev,candidates.map { it.id to it.broadcasts }) {
         if(watching) playable=withContext(Dispatchers.Default) {
             candidates.filter { g->(GameMatcher.cached(g.id) ?: GameMatcher.quick(g,SidelineApp.repo)).isNotEmpty() }.map { it.id }.toSet()
@@ -757,6 +757,7 @@ fun rememberMatches(game: Game): List<ChannelMatch>? {
     val updates by GameMatcher.updates.collectAsState()
     val version by repo.liveRevision.collectAsState()
     val loading by repo.loadingLive.collectAsState()
+    val previous = remember(game.id) { RefreshRows<ChannelMatch>() }
     var quick by remember(game.id, version) { mutableStateOf<List<ChannelMatch>?>(null) }
     SafeEffect(game.id, version, game.broadcasts) {
         if (GameMatcher.cached(game.id) == null) {
@@ -773,7 +774,15 @@ fun rememberMatches(game: Game): List<ChannelMatch>? {
             repo.refreshSports()
         }
     }
-    return remember(updates, quick, game.id, version) { GameMatcher.cached(game.id) ?: quick }
+    val matches = remember(updates, quick, game.id, version, loading) {
+        val final = GameMatcher.cached(game.id)
+        val current = previous.rows?.mapNotNull { match ->
+            repo.channel(match.channel.key)?.let { match.copy(channel = it) }
+        }
+        final ?: current?.takeIf { it.isNotEmpty() } ?: quick ?: current
+    }
+    androidx.compose.runtime.SideEffect { previous.commit(matches) }
+    return matches
 }
 
 @Composable

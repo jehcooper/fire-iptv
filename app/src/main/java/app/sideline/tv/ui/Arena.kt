@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.*
@@ -70,6 +72,12 @@ internal val Ice=Color(0xFF56E6E6)
 @Composable internal fun Spotlight(game:Game,mine:Boolean,hidden:Boolean,open:()->Unit,clips:()->Unit,
     matches:List<app.sideline.tv.sports.ChannelMatch>?, watchModifier:Modifier) {
     val ctx=LocalContext.current
+    val centre = remember(game.id) { FocusRequester() }
+    var onBroadcast by remember(game.id) { mutableStateOf(false) }
+    val moveToCentre = onBroadcast && matches.isNullOrEmpty()
+    SafeEffect(game.id, matches.isNullOrEmpty()) {
+        if (moveToCentre) centre.tryFocus()
+    }
     var feeds by remember(game.id) { mutableStateOf(false) }
     val inbox by Desk.clips.collectAsState()
     val n=inbox.count { it.game==game.id }
@@ -90,11 +98,11 @@ internal val Ice=Color(0xFF56E6E6)
                 }
             } else ArenaText(game.title,23,m=Modifier.height(88.dp),lines=2)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                if(game.isLive && !matches.isNullOrEmpty()) Box(watchModifier) { CinemaAction("▶  Watch live",true) {
+                if(game.isLive && !matches.isNullOrEmpty()) Box(watchModifier.onFocusChanged { onBroadcast = it.hasFocus }.focusGroup()) { CinemaAction("▶  Watch live",true) {
                     Play.channel(ctx,matches.first().channel,matches.map { it.channel },game)
                 } }
-                if(!matches.isNullOrEmpty()) CinemaAction("${matches.size} feeds ▾") { feeds=true }
-                CinemaAction("Game Centre", !game.isLive || matches.isNullOrEmpty(),open)
+                if(!matches.isNullOrEmpty()) CinemaAction("${matches.size} feeds ▾", modifier = Modifier.onFocusChanged { onBroadcast = it.hasFocus }) { feeds=true }
+                CinemaAction("Game Centre", !game.isLive || matches.isNullOrEmpty(), Modifier.focusRequester(centre)) { open() }
                 if(n>0) CinemaAction("▶  $n clips",action=clips)
             }
         }

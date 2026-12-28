@@ -136,9 +136,11 @@ private fun <T> VodBrowser(
     var result by remember(section, term, visibleAll, sortId, if (genre) catalog else null,
         if (section == WATCHLIST) saved else null) { mutableStateOf<List<T>?>(null) }
     val direct = if (genre && provider) catalog?.rows(section, true) else sorted[section]
-    val ready = direct ?: result
+    val fresh = direct ?: result
+    val retained = remember(section, term, sortId, hidden) { RefreshRows<T>() }
+    val ready = retained.display(fresh)
     val shown = ready.orEmpty()
-    if (ready == null && section != FEATURED && section != CONTINUE && (!genre || catalog != null)) {
+    if (fresh == null && section != FEATURED && section != CONTINUE && (!genre || catalog != null)) {
         SafeEffect(section, term, visibleAll, sortId, if (genre) catalog else null,
             if (section == WATCHLIST) saved else null) {
             if (section == FIND) delay(250)
@@ -228,6 +230,11 @@ private fun <T> VodBrowser(
             val firstButton = remember { FocusRequester() }
             val grid = rememberSaveable(section, saver = LazyGridState.Saver) { LazyGridState() }
             val nav = remember(section, grid) { VodFocus(if (section == FIND) searchBar else firstButton, grid) }
+            val restore = if (fresh != null && retained.rows !== fresh && retained.rows != null) nav.active else null
+            androidx.compose.runtime.SideEffect { retained.commit(fresh) }
+            SafeEffect(nav, fresh) {
+                if (restore != null && fresh != null) nav.restore(fresh, keyOf, restore, entryReq)
+            }
             val header = LocalEntry.current.headers.getValue(if (isSeries) Tab.Series else Tab.Movies)
             val showSort = selected != ALL && selected != FEATURED && selected != CONTINUE
             fun headingButton(first: Boolean) = Modifier.focusProperties {

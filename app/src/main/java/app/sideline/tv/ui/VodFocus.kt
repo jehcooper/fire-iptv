@@ -13,9 +13,35 @@ internal fun firstPosterRow(index: Int, columns: Int, measuredRow: Int): Boolean
 internal fun returnPoster(last: String?, visible: List<String>): String? =
     last?.takeIf { it in visible } ?: visible.firstOrNull()
 
+internal class RefreshRows<T> {
+    var rows: List<T>? = null
+        private set
+    fun display(next: List<T>?) = next ?: rows
+    fun commit(next: List<T>?) { if (next != null) rows = next }
+}
+
+internal fun <T> replacementIndex(rows: List<T>, keyOf: (T) -> String, key: String, position: Int): Int {
+    val found = rows.indexOfFirst { keyOf(it) == key }
+    return if (found >= 0) found else minOf(rows.lastIndex, position)
+}
+
 internal class VodFocus(val above: FocusRequester, val state: LazyGridState) {
     private val attached = linkedMapOf<String, FocusRequester>()
     private var last: String? = null
+
+    var active: Pair<String, Int>? = null
+        private set
+
+    suspend fun <T> restore(rows: List<T>, keyOf: (T) -> String, previous: Pair<String, Int>, rail: FocusRequester) {
+        if (active != null && active?.first != previous.first) return
+        val index = replacementIndex(rows, keyOf, previous.first, previous.second)
+        if (index < 0) { rail.tryFocus(); return }
+        val key = keyOf(rows[index])
+        if (active?.first == key && state.layoutInfo.visibleItemsInfo.any { it.key == key }) return
+        if (attached[key] == null) state.scrollToItem(index)
+        withFrameNanos { }
+        if (active == null || active?.first == previous.first) attached[key]?.tryFocus()
+    }
 
     fun destination(featured: Boolean): FocusRequester {
         val visible = if (featured) attached.keys.toList() else
@@ -31,7 +57,7 @@ internal class VodFocus(val above: FocusRequester, val state: LazyGridState) {
             attached[key] = request
             onDispose { if (attached[key] === request) attached.remove(key) }
         }
-        return Modifier.focusRequester(request).onFocusChanged { if (it.hasFocus) last = key }
+        return Modifier.focusRequester(request).onFocusChanged { if (it.hasFocus) { last = key; active = key to index } else if (active?.first == key) active = null }
             .focusProperties {
                 val row = if (columns == 0) state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.row ?: -1 else -1
                 if (firstPosterRow(index, columns, row)) up = above.orDefault()
