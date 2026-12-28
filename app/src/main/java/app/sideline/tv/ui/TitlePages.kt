@@ -227,6 +227,20 @@ private fun TitlePage(page: Page.Title) {
     val nextEp = target ?: providerEps.orEmpty().maxWithOrNull(compareBy({ it.season }, { it.number }))
     var chosenSeason by remember(libKey, nextEp?.id) { mutableStateOf<Int?>(null) }
     val season = chosenSeason ?: nextEp?.season ?: seasonNums.firstOrNull() ?: 1
+    val selectedSeason = remember { FocusRequester() }
+    val selectedIndex = seasonNums.indexOf(season).coerceAtLeast(0)
+    val seasonRow = androidx.compose.foundation.lazy.rememberLazyListState(selectedIndex)
+    var returnToSeason by remember { mutableStateOf(false) }
+    fun seasonLink(direction: Key): Modifier = Modifier.focusProperties {
+        if (direction == Key.DirectionUp) up = selectedSeason.orDefault()
+        else down = selectedSeason.orDefault()
+    }.onPreviewKeyEvent { e ->
+        if (e.type == KeyEventType.KeyDown && e.key == direction &&
+            selectedSeason.orDefault() === FocusRequester.Default) {
+            returnToSeason = true
+            true
+        } else false
+    }
     val tmdbEps by produceSafe<List<TmdbApi.Ep>?>(null, tmdbId, season, d) {
         value = null
         val id = tmdbId
@@ -421,7 +435,8 @@ private fun TitlePage(page: Page.Title) {
             if(isTv && seasonNums.isNotEmpty()) item(key="tabs") {
                 Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     listOf("Episodes","Cast & Crew","More Like This").forEach { tab ->
-                        DetailAction(tab,section==tab,{section=tab},compact=true)
+                        DetailAction(tab,section==tab,{section=tab},
+                            modifier = if (section == "Episodes") seasonLink(Key.DirectionDown) else Modifier, compact=true)
                     }
                 }
             }
@@ -429,10 +444,22 @@ private fun TitlePage(page: Page.Title) {
             // ---- Seasons & episodes (TMDB names, pictures and descriptions; ▶ where your provider has it) ----
             if (tabs && section=="Episodes") {
                 item(key = "seasons") {
-                    GlideRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                        items(seasonNums) { n ->
+                    SafeEffect(season, selectedIndex, returnToSeason) {
+                        val info = seasonRow.layoutInfo
+                        val chip = info.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
+                        if (chip == null || chip.offset < 0 || chip.offset + chip.size > info.viewportEndOffset)
+                            seasonRow.scrollToItem(selectedIndex)
+                        if (returnToSeason) {
+                            androidx.compose.runtime.withFrameNanos { }
+                            selectedSeason.tryFocus()
+                            returnToSeason = false
+                        }
+                    }
+                    GlideRow(scrollState = seasonRow, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                        items(seasonNums, key = { it }) { n ->
                             val name = d?.seasons?.firstOrNull { it.number == n }?.name?.takeIf { it.isNotBlank() } ?: if (n == 0) "Specials" else "Season $n"
-                            DetailAction(name, n == season, onClick = { chosenSeason = n }, compact = true)
+                            DetailAction(name, n == season, onClick = { chosenSeason = n },
+                                modifier = if (n == season) Modifier.focusRequester(selectedSeason) else Modifier, compact = true)
                         }
                     }
                 }
@@ -450,7 +477,7 @@ private fun TitlePage(page: Page.Title) {
                             val ep=te?.firstOrNull {it.number==n}
                             val pe=provider.firstOrNull {it.number==n}
                             EpisodeTile(n,ep,pe,libSeries,pe?.let {epWatched(it)} ?: ("$season:$n" in traktWatched[tmdbId].orEmpty()),
-                                if (n == numbers[start]) Modifier.focusRequester(anchor) else Modifier) {
+                                seasonLink(Key.DirectionUp).then(if (n == numbers[start]) Modifier.focusRequester(anchor) else Modifier)) {
                                 fullPlot=listOfNotNull(ep?.name ?: pe?.title,ep?.overview ?: pe?.plot,if(pe==null) "Outside your library" else null).joinToString("\n\n")
                             }
                         }
