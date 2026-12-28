@@ -50,7 +50,7 @@ internal fun featuredMovies(raw: List<Pair<String, List<Discover.Title>>>, index
 }
 
 @Composable
-internal fun CinemaFeature(local: List<Movie>, atTop: Boolean, customize: () -> Unit) {
+internal fun CinemaFeature(local: List<Movie>, atTop: Boolean, playTarget: FocusRequester, customize: () -> Unit) {
     val raw by Discover.raw.collectAsState()
     val index = if (Tmdb.configured && raw.isNotEmpty()) rememberLibraryIndex() else null
     SafeEffect(Unit) {
@@ -67,7 +67,6 @@ internal fun CinemaFeature(local: List<Movie>, atTop: Boolean, customize: () -> 
     var gallery by remember { mutableStateOf(false) }
     var browsing by remember { mutableStateOf(false) }
     var interaction by remember { mutableStateOf(0) }
-    val playTarget = remember { FocusRequester() }
     val lastOpened by AppOpens.count
     val paused = !atTop || gallery || browsing || Pages.stack.isNotEmpty()
     SafeEffect(paused, picks, current, interaction, lastOpened) {

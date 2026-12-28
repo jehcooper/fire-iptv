@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.sideline.tv.SidelineApp
@@ -122,6 +123,17 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
     var layout by remember { mutableStateOf(HomeLayout.decode(homeStore.getString("homeRows", "").orEmpty())) }
     var editing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val heroPlay = remember { androidx.compose.ui.focus.FocusRequester() }
+    var inList by remember { mutableStateOf(false) }
+    var onBanner by remember { mutableStateOf(false) }
+    val scope = rememberSafeScope()
+    androidx.activity.compose.BackHandler(inList && !onBanner && latestMovies.isNotEmpty()) {
+        scope.launch {
+            listState.scrollToItem(0)
+            androidx.compose.runtime.withFrameNanos { }
+            heroPlay.tryFocus()
+        }
+    }
     val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
     if (editing) CustomizeHome(layout, { editing = false }) {
         layout = it
@@ -134,6 +146,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
             .distinctBy { it.id }.sortedBy { if(app.sideline.tv.sports.SportsDesk.on("sync")) app.sideline.tv.sports.SportsDesk.priority(it) else 0 }.sortedBy { if (it.isLive) 0 else if (it.isFinal) 2 else 1 }.take(40)
     }
     LazyColumn(
+        modifier = Modifier.onFocusChanged { inList = it.hasFocus }.focusGroup(),
         state = listState,
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -146,8 +159,8 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                     listState.scrollToItem(0)
                 }
             }
-            androidx.compose.foundation.layout.Box(Modifier.onFocusChanged { active = it.hasFocus }.focusGroup()) {
-                CinemaFeature(latestMovies, atTop && !editing) { editing = true }
+            androidx.compose.foundation.layout.Box(Modifier.onFocusChanged { active = it.hasFocus; onBanner = it.hasFocus }.focusGroup()) {
+                CinemaFeature(latestMovies, atTop && !editing, heroPlay) { editing = true }
             }
         }
         if (errors.isNotEmpty()) item(key = "provider-status") {
