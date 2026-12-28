@@ -255,11 +255,20 @@ fun OnNowCard(c: app.sideline.tv.data.Channel, favourite: Boolean = true, onClic
     val guideVersion by app.sideline.tv.data.FullGuide.version.collectAsState()
     var now by remember(c.key) { mutableStateOf<app.sideline.tv.data.EpgItem?>(null) }
     var next by remember(c.key) { mutableStateOf<app.sideline.tv.data.EpgItem?>(null) }
+    var tick by remember(c.key) { mutableStateOf(System.currentTimeMillis() / 1000) }
     SafeEffect(c.key, guideVersion) {
-        val items = SidelineApp.repo.epgCached(c)
-        val t = System.currentTimeMillis() / 1000
-        now = items.firstOrNull { t in it.start until it.end }
-        next = items.firstOrNull { it.start >= t }
+        while (true) {
+            val items = SidelineApp.repo.epgCached(c)
+            tick = System.currentTimeMillis() / 1000
+            val (current, upcoming) = app.sideline.tv.data.programmeWindow(items, tick)
+            now = current
+            next = upcoming
+            val boundary = current?.end ?: upcoming?.start ?: (tick + 60)
+            do {
+                kotlinx.coroutines.delay((boundary * 1000 - System.currentTimeMillis()).coerceIn(100L, 15000L))
+                tick = System.currentTimeMillis() / 1000
+            } while (tick < boundary)
+        }
     }
     FocusCard(onClick = onClick, onMenu = { ChannelMenu.open(c, inFavourites = favourite) },
         travelling = true, modifier = Modifier.width(300.dp).height(132.dp)) { _ ->
@@ -275,7 +284,7 @@ fun OnNowCard(c: app.sideline.tv.data.Channel, favourite: Boolean = true, onClic
             Text(p?.title ?: "No guide info", color = if (p != null) C.Text else C.Faint, fontSize = 14.sp, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (p != null) {
-                val frac = ((System.currentTimeMillis() / 1000 - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)).fracIn(0f, 1f)
+                val frac = ((tick - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)).fracIn(0f, 1f)
                 androidx.compose.foundation.layout.Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp).background(C.Surface2)) {
                     androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(frac).height(3.dp).background(C.Accent))
                 }

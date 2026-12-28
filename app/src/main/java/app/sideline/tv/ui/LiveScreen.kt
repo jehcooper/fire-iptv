@@ -221,8 +221,8 @@ fun LiveScreen() {
                             if (c.hasArchive) Pill("CATCH-UP", C.Gold)
                         }
                         val nowS = System.currentTimeMillis() / 1000
-                        val now = epg.firstOrNull { nowS in it.start until it.end } ?: epg.firstOrNull { it.end > nowS }
-                        val next = now?.let { epg.getOrNull(epg.indexOf(it) + 1) }
+                        val (now, next) = app.sideline.tv.data.programmeWindow(epg, nowS)
+                        if (now == null) Text("No programme information right now", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                         if (now != null) {
                             Text("Now  ${timeOf(now.start * 1000)}  ${now.title}", color = C.Text, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
                             val frac = ((nowS - now.start).toFloat() / (now.end - now.start).coerceAtLeast(1)).fracIn(0f, 1f)
@@ -232,7 +232,6 @@ fun LiveScreen() {
                             if (now.description.isNotBlank()) Text(now.description, color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (next != null) Text("Next ${timeOf(next.start * 1000)}  ${next.title}", color = C.Muted, fontSize = 12.sp, maxLines = 1)
-                        if (now == null) Text("No guide info for this channel", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                         if (app.sideline.tv.data.FullGuide.mismatch(c)) Text("⚠ This guide may belong to another channel (${app.sideline.tv.data.FullGuide.displayName(c.epgId) ?: c.epgId}). ≡ → Choose guide",
                             color = C.Gold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                     }
