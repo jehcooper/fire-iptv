@@ -697,7 +697,7 @@ class PlayerActivity : ComponentActivity() {
         if (g != null && statsOn && !spoilerFree && live && !catchUp && !gamesPanel && !channelPanel && catchUpGame == null) app.sideline.tv.ui.GameCentre(g,true){setStats(false)}
         catchUpGame?.let { CatchUpCard(fresh(it)) }
         if (nextLabel == null) skipLabel?.let { SkipPrompt(it) }
-        nextLabel?.let { NextEpisodeCard(it, nextIn) }
+        if (!paused) nextLabel?.let { NextEpisodeCard(it, nextIn) }
         keysCard?.let { k ->
             if (k == "vod") KeysCard("Remote buttons · movies & shows", listOf(
                 "OK  /  ⏯" to "Pause and play",
@@ -1599,6 +1599,11 @@ class PlayerActivity : ComponentActivity() {
                     }
                     Column(Modifier.weight(1f)) {
                         Text("PAUSED", color = C.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        nextLabel?.let { next ->
+                            Text("Next in $nextIn s  ·  $next", color = C.Accent, fontSize = 15.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("OK  Play now    Back  Stay on this episode", color = C.Muted, fontSize = 13.sp)
+                        }
                         Text(if (subtitle.isNotBlank() && d?.title == subtitle) title else (d?.title ?: title),
                             color = C.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                         if (subtitle.isNotBlank()) Text(subtitle, color = C.Muted, fontSize = 18.sp)

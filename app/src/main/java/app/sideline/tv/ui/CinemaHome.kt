@@ -144,10 +144,12 @@ internal fun CinemaFeature(local: List<Movie>, atTop: Boolean, playTarget: Focus
 @Composable
 private fun CinemaButton(label: String, modifier: Modifier = Modifier, primary: Boolean = false, action: () -> Unit) {
     FocusCard(action, modifier, shape = RoundedCornerShape(6.dp), scaleOnFocus = 1.04f) { focused ->
-        val bg = if (primary) Brush.verticalGradient(listOf(Color(0xFFFFE9B6), C.Gold))
+        val bg = if (primary && Themes.current.value.id == "cinema")
+            Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(C.Gold, C.Text, .48f), C.Gold))
+            else if (primary) Brush.verticalGradient(listOf(C.Accent, C.Accent))
             else Brush.verticalGradient(listOf(C.Surface2, C.Surface))
         Box(Modifier.size(118.dp, 43.dp).padding(if (focused) 4.dp else 0.dp).background(bg, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
-            Text(label, color = if (primary) Color.Black else C.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(label, color = if (primary) C.OnAccent else C.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }

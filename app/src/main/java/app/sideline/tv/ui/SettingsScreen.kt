@@ -292,8 +292,7 @@ fun SettingsScreen() {
                     Chip(if (tmdbKey.isBlank()) "Add TMDB key" else "TMDB: key saved", false, onClick = { editTmdb = true })
                     Chip(if (omdbKey.isBlank()) "Add OMDb key (IMDb ratings)" else "OMDb: key saved", false, onClick = { editOmdb = true })
                 }
-                Text("IMDb ratings on series tiles come from OMDb (free key, 1,000 lookups a day; results are saved for a week). " +
-                    "Without it, tiles show your provider's own score marked ★.", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("An OMDb key adds IMDb, Rotten Tomatoes and Metacritic scores to title pages when available.", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
 

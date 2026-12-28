@@ -105,7 +105,7 @@ fun DiscoverScreen(goTo: (Tab) -> Unit) {
         if (hero != null) item {
             val context = androidx.compose.ui.platform.LocalContext.current
             StableShelf {
-                Hero(hero, onClick = {
+                Hero(hero, readyRows.first().title, onClick = {
                     val movie = hero.movie
                     if (movie != null) app.sideline.tv.player.Play.movie(context, movie) else open(hero)
                 })
@@ -164,13 +164,13 @@ fun DiscoverScreen(goTo: (Tab) -> Unit) {
 
 /** Big featured title at the top, like streaming apps do. */
 @Composable
-private fun Hero(i: Discover.Item, onClick: () -> Unit) {
+private fun Hero(i: Discover.Item, rowTitle: String, onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(300.dp)) {
         AsyncImage(model = i.t.backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.75f), Color.Transparent))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, C.Bg))))
         Column(Modifier.align(Alignment.CenterStart).padding(start = 48.dp).width(560.dp)) {
-            Text("TRENDING NOW", color = C.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(rowTitle.uppercase(), color = C.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(i.t.title, color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2)
             Text(listOfNotNull(i.t.year.ifBlank { null }, libraryScore(i.movie, i.series, i.t.score)?.let { "★ %.1f".format(it) }, if (i.t.isTv) "Series" else "Movie")
                 .joinToString("  ·  "), color = C.Muted, fontSize = 14.sp)
