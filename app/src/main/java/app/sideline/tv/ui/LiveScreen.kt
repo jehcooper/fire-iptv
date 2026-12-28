@@ -122,19 +122,21 @@ fun LiveScreen() {
             }
         }
     }
-    val list by produceSafe(initialValue = emptyList<Channel>(), selected, query, channels, favs, recent, hidden, favOrder) {
-        if (selected == SEARCH) delay(250)
-        value = withContext(Dispatchers.Default) {
-            when (selected) {
+    val category = selected
+    val result by produceSafe(initialValue = "" to emptyList<Channel>(), selected, query, channels, favs, recent, hidden, favOrder) {
+        if (category == SEARCH) delay(250)
+        value = category to withContext(Dispatchers.Default) {
+            when (category) {
                 FAV -> prefs.orderedFavs().mapNotNull { repo.channel(it) }
                 RECENT -> recent.mapNotNull { repo.channel(it) }
                 SEARCH -> if (query.length < 2) emptyList() else channels.asSequence()
                     .filter { "live:${it.accountId}:${it.categoryId}" !in hidden && it.name.contains(query, ignoreCase = true) }
                     .take(300).toList()
-                else -> channels.filter { "${it.accountId}:${it.categoryId}" == selected }
+                else -> channels.filter { "${it.accountId}:${it.categoryId}" == category }
             }
         }
     }
+    val list = result.second
 
     // Load now/next for whichever channel has focus, after a short pause so scrolling stays smooth.
     SafeEffect(focusedCh?.key) {
@@ -163,7 +165,7 @@ fun LiveScreen() {
                 }
             }
             if (list.isEmpty()) Text("No channels in this category.", color = C.Muted, modifier = Modifier.padding(16.dp))
-            else ProgramGuide(list)
+            else androidx.compose.runtime.key(result.first) { ProgramGuide(list) }
         }
         return
     }
