@@ -37,7 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.ui.focus.FocusRequester
 import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -226,7 +226,7 @@ private fun <T> VodBrowser(
                 else -> visibleCats.firstOrNull { "${it.accountId}:${it.id}" == selected }?.name.orEmpty()
             }
             val firstButton = remember { FocusRequester() }
-            val grid = androidx.compose.runtime.key(section) { rememberLazyGridState() }
+            val grid = rememberSaveable(section, saver = LazyGridState.Saver) { LazyGridState() }
             val nav = remember(section, grid) { VodFocus(if (section == FIND) searchBar else firstButton, grid) }
             val header = LocalEntry.current.headers.getValue(if (isSeries) Tab.Series else Tab.Movies)
             val showSort = selected != ALL && selected != FEATURED && selected != CONTINUE
