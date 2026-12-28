@@ -407,11 +407,9 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                                 SafeEffect(entry.pending, gameId, preferWatch, column) {
                                     if (entry.pending == Tab.Sports && !preferWatch && title == row?.first) horizontal.scrollToItem(column)
                                 }
-                                GlideRow(scrollState = horizontal, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
-                                    items(games.distinctBy { it.id }, key = { it.id }) { game ->
+                                OrderedRow(games, { it.id }, 12.dp, PaddingValues(6.dp), horizontal) { game ->
                                         MatchTile(game, Modifier.width(cardWidth).then(if (!preferWatch && title == row?.first && game.id == gameId) Modifier.focusRequester(target) else Modifier), isMine(game), alertsEnabled(game),
                                             spoilerFree, { if(title=="Highlights") inbox=game.id else openGame = game }, { shownId = game.id })
-                                    }
                                 }
                             }
                         }

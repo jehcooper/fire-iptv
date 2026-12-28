@@ -162,73 +162,62 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
                 Shelf.Continue -> if (progress.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         Text(shelf.label, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
-                            items(progress.take(30).distinctBy { it.key }, key = { it.key }) { p ->
+                        OrderedRow(progress.take(30), { it.key }, 12.dp, PaddingValues(6.dp)) { p ->
                                 ProgressCard(p, modifier = Modifier.height(163.dp), onClick = { Play.resume(ctx, p) }, compact = true)
-                            }
                         }
                     }
                 }
                 Shelf.Trakt -> if (upNext.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
-                            items((upNext.take(20)).distinctBy { "un:${it.series.accountId}:${it.episode.id}" }, key = { "un:${it.series.accountId}:${it.episode.id}" }) { u -> UpNextCard(u) }
+                        OrderedRow(upNext.take(20), { "un:${it.series.accountId}:${it.episode.id}" }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { u -> UpNextCard(u)
                         }
                     }
                 }
                 Shelf.Watchlist -> if (watchItems.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
-                            items((watchItems).distinctBy { (if (it is Movie) "m" else "s") + it.hashCode() }, key = { (if (it is Movie) "m" else "s") + it.hashCode() }) { x ->
+                        OrderedRow(watchItems, { when (it) { is Movie -> "m" + it.key; is Series -> "s" + it.accountId + ":" + it.seriesId; else -> it.toString() } }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { x ->
                                 when (x) {
                                     is Movie -> PosterCard(x.name, x.poster, onClick = { Pages.movie(x) }, kind = "movie", playable = true, score = libraryScore(x), onMenu = { TitleOptions.show(OptTarget(movie = x)) })
                                     is Series -> PosterCard(x.name, x.cover, onClick = { Pages.series(x) }, kind = "series", onMenu = { TitleOptions.show(OptTarget(series = x)) })
                                 }
-                            }
                         }
                     }
                 }
                 Shelf.Favourites -> if (favList.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
-                            items((favList).distinctBy { it.key }, key = { it.key }) { c -> OnNowCard(c, onClick = { Play.channel(ctx, c, favList) }) }
+                        OrderedRow(favList, { it.key }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { c -> OnNowCard(c, onClick = { Play.channel(ctx, c, favList) })
                         }
                     }
                 }
                 Shelf.Recent -> if (recentCh.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
-                            items((recentCh).distinctBy { it.key }, key = { it.key }) { c -> OnNowCard(c, favourite = c.key in favCh, onClick = { Play.channel(ctx, c, recentCh) }) }
+                        OrderedRow(recentCh, { it.key }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { c -> OnNowCard(c, favourite = c.key in favCh, onClick = { Play.channel(ctx, c, recentCh) })
                         }
                     }
                 }
                 Shelf.Releases -> if (latestMovies.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
-                            items((latestMovies).distinctBy { it.key }, key = { it.key }) { m -> PosterCard(m.name, m.poster, onClick = { openMovie = m }, kind = "movie", playable = true, score = libraryScore(m), onMenu = { TitleOptions.show(OptTarget(movie = m)) }) }
+                        OrderedRow(latestMovies, { it.key }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { m -> PosterCard(m.name, m.poster, onClick = { openMovie = m }, kind = "movie", playable = true, score = libraryScore(m), onMenu = { TitleOptions.show(OptTarget(movie = m)) })
                         }
                     }
                 }
                 Shelf.Series -> if (yourSeries.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        GlideRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) {
-                            items((yourSeries).distinctBy { "${it.accountId}:${it.seriesId}" }, key = { "${it.accountId}:${it.seriesId}" }) { s -> SeriesTile(s, onClick = { openSeries = s }) }
+                        OrderedRow(yourSeries, { "${it.accountId}:${it.seriesId}" }, 16.dp, PaddingValues(start = 8.dp, top = 9.dp, end = 8.dp, bottom = 9.dp)) { s -> SeriesTile(s, onClick = { openSeries = s })
                         }
                     }
                 }
                 Shelf.Sports -> if (sports.isNotEmpty()) homeShelf(listState, key = shelf.name) {
                     Column {
                         SectionTitle(shelf.label)
-                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
-                            items(sports, key = { it.id }) { g ->
+                        OrderedRow(sports, { it.id }, 12.dp, PaddingValues(6.dp)) { g ->
                                 GameCard(g, g.id in followed, spoilerFree, modifier = Modifier.height(96.dp), onClick = { openGame = g }, compact = true)
-                            }
                         }
                     }
                 }

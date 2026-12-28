@@ -131,9 +131,9 @@ fun SearchScreen() {
                 }
             } else {
                 if (r.error != null) item { Text(r.error, color = C.Gold, fontSize = 14.sp) }
-                if (r.lib.isNotEmpty()) item(key = "lib") {
+                if (r.lib.isNotEmpty()) homeShelf(key = "lib") {
                     Section("In your library (${r.lib.size})") {
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                             items((r.lib).distinctBy { x ->
                                 when (x) { is app.sideline.tv.data.Movie -> "m" + x.key; is app.sideline.tv.data.Series -> "s${x.accountId}:${x.seriesId}"; else -> x.hashCode() }
                             }, key = { x ->
@@ -161,9 +161,9 @@ fun SearchScreen() {
                         }
                     }
                 }
-                if (r.titles.isNotEmpty()) item(key = "titles") {
+                if (r.titles.isNotEmpty()) homeShelf(key = "titles") {
                     Section("Movies & series") {
-                        TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                        GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                             items((libraryFirst(r.titles, index)).distinctBy { (if (it.isTv) "t" else "m") + it.tmdbId }, key = { (if (it.isTv) "t" else "m") + it.tmdbId }) { t -> TitlePoster(t, index) }
                         }
                     }

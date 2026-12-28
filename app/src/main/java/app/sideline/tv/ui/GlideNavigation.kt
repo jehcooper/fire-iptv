@@ -1,6 +1,8 @@
 package app.sideline.tv.ui
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.LayoutDirection
@@ -47,6 +49,55 @@ internal fun settledDelta(offset: Float, width: Float, viewport: Float,
                           backward: Float, forward: Float): Float =
     rowDistance(offset, width, viewport).coerceIn(-backward.coerceAtLeast(0f), forward.coerceAtLeast(0f))
 
+internal fun frameTravel(scrolling: Boolean, predicted: Float) = if (scrolling) predicted else 0f
+
+internal fun movedIndex(before: List<String>, after: List<String>, focused: String?): Int {
+    if (focused == null) return -1
+    val old = before.indexOf(focused)
+    val new = after.indexOf(focused)
+    return if (old >= 0 && new != old) new else -1
+}
+
+private class RowCursor {
+    var focused: String? = null
+    var order = emptyList<String>()
+}
+
+// Only a change to the focused key's index requests a new layout. Ordinary
+// lateral movement is entirely owned by LazyRow's bring-into-view animation.
+@Composable
+internal fun <T> OrderedRow(data: List<T>, id: (T) -> String, gap: androidx.compose.ui.unit.Dp,
+                            padding: PaddingValues, state: LazyListState = rememberLazyListState(),
+                            card: @Composable (T) -> Unit) {
+    val cursor = remember { RowCursor() }
+    val items = remember(data) { data.distinctBy(id) }
+    val keys = remember(items) { items.map(id) }
+    val moved = remember(keys) { movedIndex(cursor.order, keys, cursor.focused) }
+    val target = remember { FocusRequester() }
+    SideEffect { cursor.order = keys }
+    SafeEffect(keys) {
+        if (moved < 0) return@SafeEffect
+        val expected = keys[moved]
+        if (cursor.focused != null && cursor.focused != expected) return@SafeEffect
+        val info = state.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.key == expected }
+        if (moved == 0 || item == null || item.offset < 0 || item.offset + item.size > info.viewportEndOffset)
+            state.scrollToItem(moved)
+        withFrameNanos { }
+        if (cursor.focused == null) target.tryFocus()
+    }
+    GlideRow(Arrangement.spacedBy(gap), padding, scrollState = state) {
+        items(items.size, key = { keys[it] }) { index ->
+            val key = keys[index]
+            Box(Modifier.then(if (moved == index) Modifier.focusRequester(target) else Modifier)
+                .onFocusChanged { state ->
+                    if (state.hasFocus) cursor.focused = key
+                    else if (cursor.focused == key) cursor.focused = null
+                }) { card(items[index]) }
+        }
+    }
+}
+
 private class RowGeometry(val state: LazyListState, val featured: Boolean) {
     var coords: LayoutCoordinates? = null
     fun travel(card: LayoutCoordinates): Float {
@@ -67,7 +118,7 @@ private class RowGeometry(val state: LazyListState, val featured: Boolean) {
 private val LocalRow = staticCompositionLocalOf<RowGeometry?> { null }
 
 @Composable
-internal fun inFeaturedGlide() = LocalRow.current?.featured == true
+internal fun inFeaturedGlide() = LocalRow.current != null
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -162,6 +213,7 @@ private fun FrameOverlay(frame: GlideFrame) {
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Canvas(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
         val current = frame.flight ?: return@Canvas
+        if (current.owner === frame.leaving) return@Canvas
         val rect = lerp(current.start, current.target, current.progress.value)
         frame.painted = rect
         val top = rect.topLeft - origin
@@ -187,7 +239,7 @@ internal fun Modifier.trackFrame(focused: Boolean, zoom: Float, shape: androidx.
     // interrupted scrolls, and devices that skip system animations.
     val latest = remember(token) { arrayOfNulls<LayoutCoordinates>(1) }
     DisposableEffect(token) { onDispose { frame.clear(token) } }
-    if (row != null && predict) LaunchedEffect(token, row) {
+    if (row != null && predict) SafeEffect(token, row) {
         snapshotFlow { row.state.isScrollInProgress }.collectLatest { scrolling ->
             if (!scrolling) {
                 withFrameNanos { }
@@ -206,7 +258,8 @@ internal fun Modifier.trackFrame(focused: Boolean, zoom: Float, shape: androidx.
         val centre = coords.localToRoot(androidx.compose.ui.geometry.Offset(coords.size.width / 2f, coords.size.height / 2f))
         val x = coords.size.width * zoom / 2f
         val y = coords.size.height * zoom / 2f
-        val travel = if (predict && row != null) row.travel(coords) else 0f
+        val travel = if (predict && row != null)
+            frameTravel(row.state.isScrollInProgress, row.travel(coords)) else 0f
         val settled = centre.x - travel
         val bounds = Rect(settled - x, centre.y - y, settled + x, centre.y + y)
         val radius = (shape as? androidx.compose.foundation.shape.CornerBasedShape)

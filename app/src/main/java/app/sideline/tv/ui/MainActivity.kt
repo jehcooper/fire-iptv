@@ -151,7 +151,7 @@ private fun Root() {
             CinemaHeader(tab, loading, build) { tab = it }
             if (loading) Box(Modifier.padding(horizontal = 28.dp)) { LoadingStrip() }
             Box(Modifier.weight(1f).fillMaxWidth().arrive(tab, if (glide) 21f else 7f, if (glide) 235 else 175)) {
-                GlideSurface(tab, glide && (tab == Tab.Home || tab == Tab.Movies || tab == Tab.Series || tab == Tab.Sports)) {
+                GlideSurface(tab, glide && (tab == Tab.Home || tab == Tab.Discover || tab == Tab.Search || tab == Tab.Movies || tab == Tab.Series || tab == Tab.Sports)) {
                     when (tab) {
                         Tab.Home -> HomeScreen(goTo = { tab = it })
                         Tab.Search -> SearchScreen()

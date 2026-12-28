@@ -5,6 +5,16 @@ import androidx.compose.ui.geometry.Rect
 import org.junit.Test
 
 class GlideTest {
+    @Test fun reorderWithoutScrollUsesActualCardPosition() {
+        val old = listOf("a","b","c")
+        val new = listOf("c","a","b")
+        assertEquals(0, movedIndex(old,new,"c"))
+        assertEquals(-1, movedIndex(old,old,"b"))
+        assertEquals(-1, movedIndex(old,new,null))
+        assertEquals(8f, 8f - frameTravel(false, -214f), .001f)
+        assertEquals(222f, 340f - frameTravel(true, 118f), .001f)
+    }
+
     @Test fun earlyScrollWhilePosterIsStillFullyVisible() {
         // 900 wide, goal is a centre at 297. The third card starts at 340.
         assertEquals(118f, rowDistance(340f, 150f, 900f), .01f)
