@@ -139,11 +139,22 @@ fun LiveScreen() {
     val list = result.second
 
     // Load now/next for whichever channel has focus, after a short pause so scrolling stays smooth.
-    SafeEffect(focusedCh?.key) {
+    var panelTime by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    SafeEffect(focusedCh?.key, guideVersion, guide) {
         epg = emptyList()
+        if (guide) return@SafeEffect
         val c = focusedCh ?: return@SafeEffect
         delay(350)
-        epg = repo.epgCached(c)
+        while (true) {
+            epg = repo.epgCached(c)
+            panelTime = System.currentTimeMillis() / 1000
+            val (current, next) = app.sideline.tv.data.programmeWindow(epg, panelTime)
+            val boundary = current?.end ?: next?.start ?: (panelTime + 60)
+            do {
+                delay((boundary * 1000 - System.currentTimeMillis()).coerceIn(100L, 15000L))
+                panelTime = System.currentTimeMillis() / 1000
+            } while (panelTime < boundary)
+        }
     }
 
     fun catLabel(c: app.sideline.tv.data.Category): String {
@@ -232,7 +243,7 @@ fun LiveScreen() {
                             Text(c.name, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
                             if (c.hasArchive) Pill("CATCH-UP", C.Gold)
                         }
-                        val nowS = System.currentTimeMillis() / 1000
+                        val nowS = panelTime
                         val (now, next) = app.sideline.tv.data.programmeWindow(epg, nowS)
                         if (now == null) Text("No programme information right now", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                         if (now != null) {
