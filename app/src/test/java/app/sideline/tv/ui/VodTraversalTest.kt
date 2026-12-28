@@ -12,6 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "w960dp-h540dp-land-mdpi", application = SidelineApp::class)
 class VodTraversalTest {
@@ -41,7 +42,8 @@ class VodTraversalTest {
         fun move(key: Key, label: String) {
             ui.onRoot().performKeyInput { pressKey(key) }
             ui.waitForIdle()
-            ui.onNode(isFocused() and hasText(label, substring=true)).assertExists()
+            val text = hasText(label, substring=true)
+            ui.onNode(isFocused() and (text or hasAnyDescendant(text)), useUnmergedTree=true).assertExists()
         }
         ui.waitForIdle()
         for (i in labels.indexOf("Watchlist")-1 downTo 0) move(Key.DirectionUp, labels[i])
