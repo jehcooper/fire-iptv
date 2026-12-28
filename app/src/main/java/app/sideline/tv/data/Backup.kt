@@ -6,17 +6,6 @@ import android.content.Context
 import android.content.Intent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
 import java.io.BufferedInputStream
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -34,61 +23,54 @@ import kotlin.concurrent.thread
  * The address includes a random 4-digit code and the page closes when you leave that screen.
  */
 object Backup {
-    /** SharedPreferences files that make up a backup ("omdb" is just a cache, so it's left out). */
-    private val FILES = listOf("sideline", "progress", "resume", "reminders")
-
-    // ---------------- Export / import ----------------
+    private fun read(ctx: Context, name: String): Store =
+        ctx.getSharedPreferences(name, Context.MODE_PRIVATE).all.mapValues { requireNotNull(it.value) }
 
     fun export(ctx: Context): String {
-        val root = buildJsonObject {
-            put("app", "Empire TV")
-            put("format", 1)
-            put("created", System.currentTimeMillis())
-            putJsonObject("prefs") {
-                for (name in FILES) {
-                    val sp = ctx.getSharedPreferences(name, Context.MODE_PRIVATE)
-                    putJsonObject(name) {
-                        for ((k, v) in sp.all) {
-                            putJsonObject(k) {
-                                when (v) {
-                                    is String -> { put("t", "s"); put("v", v) }
-                                    is Boolean -> { put("t", "b"); put("v", v) }
-                                    is Int -> { put("t", "i"); put("v", v) }
-                                    is Long -> { put("t", "l"); put("v", v) }
-                                    is Float -> { put("t", "f"); put("v", v) }
-                                    is Set<*> -> { put("t", "ss"); putJsonArray("v") { v.forEach { add(JsonPrimitive(it.toString())) } } }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return root.toString()
+        val profiles = read(ctx, "profiles")
+        val people = BackupFormat.people(profiles)
+        val stores = BackupFormat.names(people).associateWith { if (it == "profiles") profiles else read(ctx, it) }
+        val photos = people.mapNotNull { person ->
+            Profiles.photoFile(person.id).takeIf { it.isFile }?.let { person.id to it.readBytes() }
+        }.toMap()
+        return BackupFormat.encode(Snapshot(stores, photos))
     }
 
-    /** Replaces the current setup with the backup. Throws with a readable message if the file isn't an Empire TV backup. */
-    fun import(ctx: Context, text: String) {
-        val root = try { Net.json.parseToJsonElement(text).jsonObject } catch (e: Exception) { throw IllegalArgumentException("That isn't an Empire TV backup file") }
-        if (root["prefs"] !is JsonObject) throw IllegalArgumentException("That isn't an Empire TV backup file")
-        val prefs = root["prefs"]!!.jsonObject
-        for (name in FILES) {
-            val data = prefs[name] as? JsonObject ?: continue
-            val e = ctx.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
-            for ((k, el) in data) {
-                val o = el as? JsonObject ?: continue
-                val t = o["t"]?.jsonPrimitive?.contentOrNull
-                val v = o["v"] ?: continue
-                when (t) {
-                    "s" -> e.putString(k, v.jsonPrimitive.contentOrNull)
-                    "b" -> e.putBoolean(k, v.jsonPrimitive.booleanOrNull ?: false)
-                    "i" -> e.putInt(k, v.jsonPrimitive.contentOrNull?.toIntOrNull() ?: 0)
-                    "l" -> e.putLong(k, v.jsonPrimitive.contentOrNull?.toLongOrNull() ?: 0L)
-                    "f" -> e.putFloat(k, v.jsonPrimitive.contentOrNull?.toFloatOrNull() ?: 0f)
-                    "ss" -> e.putStringSet(k, v.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull }.toSet())
-                }
-            }
-            e.commit()
+    @Suppress("UNCHECKED_CAST")
+    private fun replace(ctx: Context, name: String, data: Store) {
+        val edit = ctx.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
+        for ((key, v) in data) when (v) {
+            is String -> edit.putString(key, v)
+            is Int -> edit.putInt(key, v)
+            is Long -> edit.putLong(key, v)
+            is Boolean -> edit.putBoolean(key, v)
+            is Float -> edit.putFloat(key, v)
+            is Set<*> -> edit.putStringSet(key, v as Set<String>)
+            else -> error("Invalid preference")
+        }
+        check(edit.commit()) { "Could not save settings" }
+    }
+
+    @Synchronized
+    fun import(ctx: Context, text: String) = BackupFormat.restore(text) { snapshot ->
+        for (bytes in snapshot.photos.values) {
+            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            require(options.outWidth in 1..320 && options.outHeight in 1..320) { "Damaged profile photo" }
+            requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)).recycle()
+        }
+        val before = snapshot.stores.keys.associateWith { read(ctx, it) }
+        val originals = snapshot.photos.keys.associateWith { Profiles.photoFile(it).takeIf { f -> f.exists() }?.readBytes() }
+        try {
+            snapshot.photos.forEach { (id, bytes) -> Profiles.photoFile(id).writeBytes(bytes) }
+            snapshot.stores.forEach { (name, values) -> replace(ctx, name, values) }
+        } catch (failure: Exception) {
+            before.forEach { (name, values) -> runCatching { replace(ctx, name, values) } }
+            originals.forEach { (id, bytes) -> runCatching {
+                val file = Profiles.photoFile(id)
+                if (bytes == null) file.delete() else file.writeBytes(bytes)
+            } }
+            throw failure
         }
     }
 
@@ -195,6 +177,7 @@ object Backup {
                 val body = ByteArray(len); var read = 0
                 while (read < len) { val n = input.read(body, read, len - read); if (n < 0) break; read += n }
                 try {
+                    require(read == len) { "Incomplete backup" }
                     import(ctx, String(body, 0, read, Charsets.UTF_8))
                     respond(out, 200, "text/plain", "Restored. Empire TV is restarting on the TV.".toByteArray())
                     _status.value = "Restored. Restarting…"
@@ -243,7 +226,7 @@ input{margin:10px 0;color:#e8eef3}
 <h1>EMPIRE <span>TV</span></h1>
 <p>Backup & restore for the Empire TV app on your Fire TV.</p>
 <div class="card"><h3>Download a backup</h3>
-<p>Saves your accounts, favourites, hidden and renamed channels, teams, reminders, progress and keys. It includes your logins, so keep the file private.</p>
+<p>Saves your accounts, favourites, hidden and renamed channels, teams, reminders, progress and keys. Includes all profiles and photos. Keep this file private. It contains IPTV logins and account keys.</p>
 <a class="btn" href="empire-tv-backup.json" download>Download backup</a></div>
 <div class="card"><h3>Restore from a backup</h3>
 <p>This replaces everything currently set up on the TV, then restarts the app.</p>
