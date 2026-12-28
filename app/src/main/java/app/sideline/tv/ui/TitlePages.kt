@@ -238,7 +238,6 @@ private fun TitlePage(page: Page.Title) {
     val first = remember { FocusRequester() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var initialFocus by remember { mutableStateOf(true) }
-    var actionsFocused by remember { mutableStateOf(false) }
     var fullPlot by remember { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
@@ -252,14 +251,6 @@ private fun TitlePage(page: Page.Title) {
         libSeries!=null && nextEp!=null -> ({ Play.episode(ctx,nextEp,libSeries.name,libSeries.seriesId,libSeries.cover) })
         else -> null
     }) { sheet=false }
-    // The buttons may already be on screen while the poster is off screen.
-    // Wait for default focus relocation, then align the complete header.
-    SafeEffect(actionsFocused) {
-        if (actionsFocused) {
-            androidx.compose.runtime.withFrameNanos { }
-            if (actionsFocused) listState.scrollToItem(0)
-        }
-    }
     fullPlot?.let { plot -> SynopsisDialog(title, plot) { fullPlot = null } }
 
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
@@ -278,8 +269,9 @@ private fun TitlePage(page: Page.Title) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // ---- Header ----
-            item(key = "brand") { Masthead() }
-            item(key = "head") {
+            homeShelf(key = "head") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Masthead()
                 Row {
                     Column(Modifier.weight(1f).padding(end = 24.dp)) {
                         val logo=d?.logo
@@ -359,7 +351,7 @@ private fun TitlePage(page: Page.Title) {
                             horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                             // Coming back up to the buttons scrolls right to the top, so the title, year and runtime show again.
                             modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp)
-                                .onFocusChanged { actionsFocused = it.hasFocus }.focusGroup(),
+                                .focusGroup(),
                         ) {
                             if (libMovie != null) {
                                 val resumeAt = Play.resumePosition(ctx, Play.movieKey(libMovie))
@@ -421,6 +413,7 @@ private fun TitlePage(page: Page.Title) {
                         AsyncImage(poster,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
                         PosterRating(ratingScore, libMovie!=null || libSeries!=null, Modifier.align(Alignment.BottomEnd))
                     }
+                }
                 }
             }
 
