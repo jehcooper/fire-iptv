@@ -164,6 +164,7 @@ class PlayerActivity : ComponentActivity() {
 
     // ---- pause & rewind live (saved for 30 minutes) ----
     private var ts: Timeshift? = null
+    private var livePicture = false
     private var tsBaseTime = 0L
     private var behindMs by mutableLongStateOf(0L)
     // ---- the game on this channel: stats panel, catch me up ----
@@ -238,7 +239,11 @@ class PlayerActivity : ComponentActivity() {
             .build()
         metrics = Diagnostics.Monitor(player)
         player.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                if (live && !catchUp && !inactive) livePicture = true
+            }
             override fun onPlayerError(error: PlaybackException) {
+                livePicture = false
                 if (inactive || isFinishing) return
                 try {
                     // Movies/episodes: if subtitles are on, assume they caused it — turn them off and carry on.
@@ -535,6 +540,7 @@ class PlayerActivity : ComponentActivity() {
         steadyJob?.cancel()
         val c = current
         if (live && !catchUp && c != null) {
+            livePicture = false
             stopTimeshift()
             // 1) Reconnect the same channel, waiting a bit longer each time. The waits matter with a
             //    1-connection subscription: the provider needs a moment to let go of the dropped connection.
@@ -615,6 +621,7 @@ class PlayerActivity : ComponentActivity() {
     // ---------- pause & rewind live ----------
 
     private fun startLive(url: String) {
+        livePicture = false
         if (inactive || isFinishing) return
         stopTimeshift()
         player.stop()
@@ -625,6 +632,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun playTs(offset: Long) {
         val t = ts ?: return
+        livePicture = false
         tsBaseTime = t.timeAt(offset)
         val src = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(t.factory)
             .createMediaSource(MediaItem.fromUri("timeshift://live?o=$offset&n=${System.nanoTime()}"))
@@ -949,6 +957,12 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         // ---- Live TV ----
+        val buffer = ts
+        if (pausedAt == null && !canPauseChannel(livePicture, player.isPlaying,
+                reconnectJob?.isActive == true, buffer?.written, buffer?.failed != null)) {
+            flash("This channel isn't playing yet")
+            return
+        }
         if (ts != null) {
             // Live TV is being saved: pause and carry on from the same moment (up to 30 minutes later).
             if (player.playWhenReady) {
