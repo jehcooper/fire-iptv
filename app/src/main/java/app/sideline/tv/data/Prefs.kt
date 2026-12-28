@@ -351,6 +351,7 @@ class Prefs(context: Context) {
         scoreCache.all.forEach { (k, v) -> v.toString().toDoubleOrNull()?.let { put(k, it) } }
     }
     fun score(key: String) = scores[key]
+    fun scoreSnapshot(): Map<String, Double> = scores.toMap()
     fun saveScore(key: String, score: Double) {
         if (scores[key] == score) return
         scores[key] = score

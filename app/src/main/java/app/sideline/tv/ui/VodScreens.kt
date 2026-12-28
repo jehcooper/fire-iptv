@@ -87,7 +87,7 @@ private fun <T> VodBrowser(
     featured: (@Composable () -> Unit)? = null,
     yearOf: (T) -> Int? = { null },
     addedOf: (T) -> Long = { 0L },
-    ratingOf: (T) -> Double? = { null },
+    ratingOf: (T, Map<String, Double>) -> Double? = { _, _ -> null },
     tile: @Composable (T) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -141,6 +141,7 @@ private fun <T> VodBrowser(
         SafeEffect(section, term, visibleAll, sortId, if (genre) catalog else null,
             if (section == WATCHLIST) saved else null) {
             if (section == FIND) delay(250)
+            val ratings = if (sortId == "rating") prefs.scoreSnapshot() else emptyMap()
             val rows = withContext(Dispatchers.Default) {
                 val list = when (section) {
                     ALL -> if (visibleAll.any { addedOf(it) > 0 }) visibleAll.sortedByDescending(addedOf).take(300)
@@ -159,12 +160,12 @@ private fun <T> VodBrowser(
                     else -> catalog?.rows(section, false).orEmpty()
                 }
                 val mode = if (section == EVERYTHING && provider) "az" else sortId
-                val ordered = if (section == ALL) list else sortList(list, mode, nameOf, yearOf, addedOf, ratingOf) {
+                val ordered = if (section == ALL) list else sortList(list, mode, nameOf, yearOf, addedOf, { ratingOf(it, ratings) }) {
                     ensureActive()
                 }
                 ordered.distinctBy(keyOf)
             }
-            if (genre) sorted[section] = rows
+            if (genre && sortId != "rating") sorted[section] = rows
             result = rows
         }
     }
@@ -377,7 +378,7 @@ fun MoviesScreen() {
         catOf = { "${it.accountId}:${it.categoryId}" }, nameOf = { it.name }, keyOf = { it.key }, continueItems = cont,
         featured = if (app.sideline.tv.data.Tmdb.configured) ({ FeaturedMovies(movies) { open = it } }) else null,
         yearOf = { it.year ?: MovieInfoService.cleanTitle(it.name).second?.toIntOrNull() }, addedOf = { it.added },
-        ratingOf = { it.rating?.toDoubleOrNull()?.takeIf { r -> r > 0 } },
+        ratingOf = { movie, scores -> posterScore(scores["movie:" + movie.key], movie.rating) },
     ) { m ->
         val inList = "vod:${m.key}" in SidelineApp.prefs.watchlist.collectAsState().value
         PosterCard(m.name, m.poster, onClick = { open = m }, playable = true, score = libraryScore(m), kind = "movie",
@@ -471,7 +472,7 @@ fun SeriesScreen() {
         catOf = { "${it.accountId}:${it.categoryId}" }, nameOf = { it.name }, keyOf = { "${it.accountId}:${it.seriesId}" }, continueItems = cont,
         featured = if (app.sideline.tv.data.Tmdb.configured) ({ FeaturedSeries(series) { open = it } }) else null,
         yearOf = { it.year ?: MovieInfoService.cleanTitle(it.name).second?.toIntOrNull() }, addedOf = { it.added },
-        ratingOf = { it.rating?.toDoubleOrNull()?.takeIf { r -> r > 0 } },
+        ratingOf = { series, scores -> posterScore(scores["series:" + series.accountId + ":" + series.seriesId], series.rating) },
     ) { s -> SeriesTile(s, onClick = { open = s }) }
     open?.let { SeriesSheet(it) { open = null } }
 }

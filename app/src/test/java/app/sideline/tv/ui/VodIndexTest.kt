@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VodIndexTest {
+    @Test fun ratingSortUsesTheDisplayedScoreAndKeepsItsSnapshot() {
+        val known = mutableMapOf("movie:a" to 4.0, "series:b" to 8.3)
+        val snapshot = known.toMap()
+        val provider = mapOf("movie:a" to "9.1", "series:b" to "7.6", "movie:c" to "8.0", "movie:d" to "0")
+        known["movie:a"] = 10.0
+        val order = sortList(provider.keys.toList(), "rating", { it }, { null }, { 0L },
+            { posterScore(snapshot[it], provider[it]) })
+        assertEquals(listOf("series:b", "movie:c", "movie:a", "movie:d"), order)
+    }
+
     @Test fun largeCatalogueSwitchesWithoutRescanning() {
         val titles = (0 until 32572).toList()
         var reads = 0
