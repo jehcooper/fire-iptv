@@ -1630,7 +1630,7 @@ class PlayerActivity : ComponentActivity() {
                             ProgressBar(position.toFloat() / duration)
                             Text("${fmt(position)} / ${fmt(duration)}   ·   ${fmt((duration - position).coerceAtLeast(0))} left", color = C.Muted, fontSize = 15.sp)
                         }
-                        Text("OK or Play to resume   ◀ −10s   ▶ +30s   ▲ subtitles   ≡ games & scores   Back to exit", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        Text(if (nextLabel != null) "⏯ Resume" else "OK or Play to resume   ◀ −10s   ▶ +30s   ▲ subtitles   ≡ games & scores   Back to exit", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }
