@@ -557,7 +557,10 @@ fun SearchDialog(
                     visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation()
                         else androidx.compose.ui.text.input.VisualTransformation.None,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { done() }, onDone = { done() }),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onSearch = { done() }, onDone = { done() }, onNext = { done() },
+                        onPrevious = { keyboard?.hide(); submit.tryFocus() },
+                    ),
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = C.Accent, unfocusedBorderColor = C.Surface2,
                         focusedTextColor = C.Text, unfocusedTextColor = C.Text, cursorColor = C.Accent,
