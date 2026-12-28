@@ -141,7 +141,7 @@ fun TitlePoster(t: Discover.Title, index: Discover.Index?, modifier: Modifier = 
         onClick = { Pages.open(Page.Title(t, m, sr)) },
         onMenu = { TitleOptions.show(OptTarget(movie = m, series = sr, tmdb = t)) },
         modifier = modifier,
-        playable = inLib, score = posterScore(t.score, m?.rating ?: sr?.rating),
+        playable = inLib, score = libraryScore(m, sr, t.score),
         meta = listOfNotNull(t.year.takeIf { it.isNotBlank() }, TmdbApi.genreNames(t).firstOrNull()).joinToString(" · "),
     )
 }
@@ -176,6 +176,7 @@ private fun TitlePage(page: Page.Title) {
     SafeEffect(tmdbId, libKey) { val id = tmdbId; if (id != null && libKey != null) prefs.rememberTmdbId(libKey, id) }
     // 2) Its details.
     val d by produceSafe<TmdbApi.Details?>(null, tmdbId) { tmdbId?.let { value = TmdbApi.details(it, isTv) } }
+    val ratingScore = libraryScore(libMovie, libSeries, d?.score ?: page.t?.score, d?.score != null)
     val lookedUp by produceSafe(false, tmdbId) { delay(if (tmdbId == null) 6000 else 12000); value = true }
 
     val fallbackPlot by produceSafe<String?>(null, libMovie, lookedUp, d?.overview, page.t?.overview) {
@@ -296,7 +297,7 @@ private fun TitlePage(page: Page.Title) {
                         val meta = listOfNotNull(
                             d?.genres?.take(3)?.joinToString(", ") { it.second }?.takeIf { it.isNotBlank() },
                             (d?.year ?: page.t?.year)?.takeIf { it.isNotBlank() },
-                            (d?.score ?: page.t?.score)?.let { "★ %.1f".format(it) },
+                            ratingScore?.let { "★ %.1f".format(it) },
                             d?.runtime?.let { if (isTv) "${it} min episodes" else if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
                             d?.seasons?.count { it.number > 0 }?.takeIf { isTv && it > 0 }?.let { "$it season" + if (it > 1) "s" else "" },
                             d?.network?.takeIf { it.isNotBlank() },
@@ -423,7 +424,7 @@ private fun TitlePage(page: Page.Title) {
                     if (!isTv && poster != null) Box(Modifier.size(150.dp,225.dp).clip(RoundedCornerShape(9.dp))
                         .border(1.dp,C.Gold.copy(.64f),RoundedCornerShape(9.dp))) {
                         AsyncImage(poster,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
-                        PosterRating(posterScore(d?.score ?: page.t?.score,libMovie?.rating), libMovie!=null, Modifier.align(Alignment.BottomEnd))
+                        PosterRating(ratingScore, libMovie!=null || libSeries!=null, Modifier.align(Alignment.BottomEnd))
                     }
                 }
             }
@@ -653,6 +654,20 @@ internal fun MovieSynopsis(plot: String, modifier: Modifier) {
     }
 }
 
+@Composable
+internal fun libraryScore(movie: Movie? = null, series: Series? = null, known: Double? = null,
+                          authoritative: Boolean = false): Double? {
+    val key = movie?.let { "movie:" + it.key } ?: series?.let { "series:" + it.accountId + ":" + it.seriesId }
+    val fresh = posterScore(known, null)
+    if (key == null) return fresh
+    val prefs = SidelineApp.prefs
+    val cached = prefs.score(key)
+    if (fresh != null && (cached == null || authoritative && cached != fresh))
+        androidx.compose.runtime.SideEffect { prefs.saveScore(key, fresh) }
+    return (if (authoritative) fresh ?: cached else cached ?: fresh)
+        ?: posterScore(null, movie?.rating ?: series?.rating)
+}
+
 internal fun posterScore(score: Double?, provider: String?): Double? =
     score?.takeIf { it > 0 && it <= 10 } ?: provider?.trim()?.toDoubleOrNull()?.takeIf { it > 0 && it <= 10 }
 
@@ -680,7 +695,7 @@ private fun LibraryPoster(item: Discover.Item, modifier: Modifier,
             contentScale=ContentScale.Crop, colorFilter=if(item.playable) null else muted,
             alpha=if(item.playable) 1f else .87f)
         else Text(t.title,Modifier.align(Alignment.Center).padding(8.dp),color=C.Text,fontSize=14.sp)
-        PosterRating(posterScore(t.score, movie?.rating ?: series?.rating),item.playable,Modifier.align(Alignment.BottomEnd))
+        PosterRating(libraryScore(movie, series, t.score),item.playable,Modifier.align(Alignment.BottomEnd))
     }
 }
 

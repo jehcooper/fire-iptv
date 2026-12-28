@@ -284,7 +284,12 @@ fun ProgressCard(p: ProgressEntry, onClick: () -> Unit, modifier: Modifier = Mod
                 modifier=Modifier.align(Alignment.Center).padding(14.dp))
             else AsyncImage(model=image, contentDescription=null,contentScale=ContentScale.Crop,
                 modifier=Modifier.fillMaxSize(),onError={unavailable=true})
-            art?.score?.let {
+            val repo = SidelineApp.repo
+            val films by repo.movies.collectAsState()
+            val shows by repo.series.collectAsState()
+            val movie = remember(p.key, films) { if (p.kind == "movie") films.firstOrNull { Play.movieKey(it) == p.key } else null }
+            val series = remember(p.key, shows) { if (p.kind == "episode") shows.firstOrNull { it.accountId == p.accountId && it.seriesId == p.seriesId } else null }
+            libraryScore(movie, series, art?.score)?.let {
                 Text("★ %.1f".format(it), color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(start = 6.dp, end = 6.dp, bottom = 10.dp)
                         .background(Color(0xCC0B0D10), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
@@ -358,7 +363,7 @@ fun MoviesScreen() {
         ratingOf = { it.rating?.toDoubleOrNull()?.takeIf { r -> r > 0 } },
     ) { m ->
         val inList = "vod:${m.key}" in SidelineApp.prefs.watchlist.collectAsState().value
-        PosterCard(m.name, m.poster, onClick = { open = m }, playable = true, score = posterScore(null,m.rating), kind = "movie",
+        PosterCard(m.name, m.poster, onClick = { open = m }, playable = true, score = libraryScore(m), kind = "movie",
             onMenu = { TitleOptions.show(OptTarget(movie = m)) })
     }
     open?.let { MovieSheet(it) { open = null } }
@@ -395,7 +400,7 @@ fun MovieSheet(m: Movie, onDismiss: () -> Unit) {
         Row {
             Box(Modifier.size(180.dp,270.dp)) {
                 AsyncImage(i?.poster ?: m.poster,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
-                PosterRating(posterScore(null,m.rating),true,Modifier.align(Alignment.BottomEnd))
+                PosterRating(libraryScore(m),true,Modifier.align(Alignment.BottomEnd))
             }
             Spacer(Modifier.width(28.dp))
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -405,7 +410,8 @@ fun MovieSheet(m: Movie, onDismiss: () -> Unit) {
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                         if (i.certification.isNotBlank()) { RatingBadge(i.certification); Spacer(Modifier.width(10.dp)) }
-                        if (i.metaLine.isNotBlank()) Text(i.metaLine, color = C.Accent, fontSize = 15.sp)
+                        val meta = i.copy(rating = libraryScore(m)?.let { "%.1f".format(it) }.orEmpty()).metaLine
+                        if (meta.isNotBlank()) Text(meta, color = C.Accent, fontSize = 15.sp)
                     }
                     MovieSynopsis(i.plot.ifBlank { "No description found for this title." }, Modifier.padding(top=14.dp))
                     if (i.director.isNotBlank()) Text("Director: ${i.director}", color = C.Muted, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(top = 12.dp))
@@ -474,7 +480,7 @@ fun SeriesSheet(s: Series, onDismiss: () -> Unit) {
         Text(s.name, color = C.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
         val favs by SidelineApp.prefs.favSeries.collectAsState()
         val favKey = "${s.accountId}:${s.seriesId}"
-        val imdb = ratingBadge(s.name, "series", s.rating)
+        val imdb = libraryScore(series = s)?.let { "★ %.1f".format(it) }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
             rating?.takeIf { it.isNotBlank() }?.let { RatingBadge(it); Spacer(Modifier.width(10.dp)) }
             imdb?.let { Text(it, color = C.Gold, fontSize = 15.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.width(14.dp)) }
@@ -519,21 +525,7 @@ fun RatingBadge(text: String) {
         modifier = Modifier.border(1.5.dp, C.Muted, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
 }
 
-/** IMDb rating for a title (via OMDb, if a key is set), or the provider's own score marked ★. */
-@Composable
-fun ratingBadge(title: String, type: String, providerRating: String?): String? {
-    val clean = remember(title) { MovieInfoService.cleanTitle(title) }
-    val imdb by produceSafe(initialValue = app.sideline.tv.data.Omdb.cached(clean.first, type), clean) {
-        if (value == null) value = app.sideline.tv.data.Omdb.rating(clean.first, type, if (type == "movie") clean.second else null)
-    }
-    return when {
-        !imdb.isNullOrBlank() -> "IMDb $imdb"
-        !providerRating.isNullOrBlank() && providerRating != "0" -> "★ ${providerRating.take(3)}"
-        else -> null
-    }
-}
-
-/** Series poster with its IMDb rating; Menu adds/removes it from your favourite series. */
+/** Series poster; Menu adds/removes it from your favourite series. */
 @Composable
 fun SeriesTile(s: Series, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val prefs = SidelineApp.prefs
@@ -542,7 +534,7 @@ fun SeriesTile(s: Series, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val fav = key in favs
     PosterCard(
         (if (fav) "★ " else "") + s.name, s.cover, onClick = onClick, modifier = modifier,
-        badge = ratingBadge(s.name, "series", s.rating), kind = "series",
+        playable = true, score = libraryScore(series = s), kind = "series",
         onMenu = { TitleOptions.show(OptTarget(series = s)) },
     )
 }
@@ -579,7 +571,7 @@ private fun FeaturedMovies(movies: List<Movie>, onOpen: (Movie) -> Unit) {
                                 val m = i.movie ?: return@items
                                 PosterCard(i.t.title, i.t.poster ?: m.poster, onClick = { onOpen(m) },
                                     onMenu = { TitleOptions.show(OptTarget(movie = m, tmdb = i.t)) },
-                                    playable = true, score = posterScore(i.t.score,m.rating),
+                                    playable = true, score = libraryScore(m, known = i.t.score),
                                     meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull()).joinToString(" · "))
                             }
                         }
@@ -622,7 +614,7 @@ private fun FeaturedSeries(series: List<Series>, onOpen: (Series) -> Unit) {
                                 val sr = i.series ?: return@items
                                 PosterCard(i.t.title, i.t.backdrop?.replace("/w1280/", "/w780/") ?: i.t.poster ?: sr.cover, onClick = { onOpen(sr) },
                                     onMenu = { TitleOptions.show(OptTarget(series = sr, tmdb = i.t)) },
-                                    badge = i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
+                                    playable = true, score = libraryScore(series = sr, known = i.t.score),
                                     meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull()).joinToString(" · "))
                             }
                         }

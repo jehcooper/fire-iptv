@@ -346,6 +346,17 @@ class Prefs(context: Context) {
     }
 
     /** Your library items matched to TMDB: "movie:<acc:id>" / "series:<acc:id>" → TMDB id. */
+    private val scoreCache = context.getSharedPreferences("title_scores", Context.MODE_PRIVATE)
+    private val scores = androidx.compose.runtime.mutableStateMapOf<String, Double>().apply {
+        scoreCache.all.forEach { (k, v) -> v.toString().toDoubleOrNull()?.let { put(k, it) } }
+    }
+    fun score(key: String) = scores[key]
+    fun saveScore(key: String, score: Double) {
+        if (scores[key] == score) return
+        scores[key] = score
+        scoreCache.edit().putString(key, score.toString()).apply()
+    }
+
     private val _tmdbIds = MutableStateFlow(loadMap("tmdbIds"))
     val tmdbIds: StateFlow<Map<String, String>> = _tmdbIds
     fun rememberTmdbId(libraryKey: String, tmdbId: String) {

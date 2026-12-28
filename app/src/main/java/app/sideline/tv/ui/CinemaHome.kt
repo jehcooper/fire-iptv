@@ -33,10 +33,10 @@ import kotlinx.coroutines.delay
 internal data class Feature(val movie: Movie, val info: Discover.Title?) {
     val title = info?.title ?: MovieInfoService.cleanTitle(movie.name).first
     val image = info?.backdrop ?: movie.poster
-    fun caption() = listOfNotNull(
+    @Composable fun caption() = listOfNotNull(
         info?.year?.ifBlank { null } ?: movie.year?.toString(),
         info?.let { TmdbApi.genreNames(it).take(2).joinToString(", ").ifBlank { null } },
-        (info?.score ?: movie.rating?.toDoubleOrNull())?.takeIf { it in 0.1..10.0 }?.let { "★ %.1f".format(it) },
+        libraryScore(movie, known = info?.score)?.takeIf { it in 0.1..10.0 }?.let { "★ %.1f".format(it) },
         if (Regex("\\b(4K|UHD)\\b", RegexOption.IGNORE_CASE).containsMatchIn(movie.name)) "4K" else null
     ).joinToString("  ·  ")
 }

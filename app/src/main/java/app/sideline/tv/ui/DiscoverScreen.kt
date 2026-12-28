@@ -142,7 +142,7 @@ fun DiscoverScreen(goTo: (Tab) -> Unit) {
                                 i.t.title, i.movie?.poster?.takeIf { i.t.poster == null } ?: i.t.poster,
                                 onClick = { open(i) },
                                 onMenu = { TitleOptions.show(OptTarget(movie = i.movie, series = i.series, tmdb = i.t)) },
-                                playable = i.playable, score = posterScore(i.t.score,i.movie?.rating ?: i.series?.rating),
+                                playable = i.playable, score = libraryScore(i.movie, i.series, i.t.score),
                                 meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull(),
                                     if (!i.playable) "Not in library" else null).joinToString(" · "),
                             )
@@ -172,7 +172,7 @@ private fun Hero(i: Discover.Item, onClick: () -> Unit) {
         Column(Modifier.align(Alignment.CenterStart).padding(start = 48.dp).width(560.dp)) {
             Text("TRENDING NOW", color = C.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(i.t.title, color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-            Text(listOfNotNull(i.t.year.ifBlank { null }, i.t.score?.takeIf { it > 0 }?.let { "★ %.1f".format(it) }, if (i.t.isTv) "Series" else "Movie")
+            Text(listOfNotNull(i.t.year.ifBlank { null }, libraryScore(i.movie, i.series, i.t.score)?.let { "★ %.1f".format(it) }, if (i.t.isTv) "Series" else "Movie")
                 .joinToString("  ·  "), color = C.Muted, fontSize = 14.sp)
             Text(i.t.overview, color = C.Text, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(12.dp))

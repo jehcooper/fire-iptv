@@ -167,7 +167,7 @@ fun TitleOptionsHost() {
                     AsyncImage(details?.poster ?: t.tmdb?.poster ?: movie?.poster ?: series?.cover ?: p?.image,null,
                         Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
                     if (movie!=null || t.tmdb?.isTv==false)
-                        PosterRating(posterScore(details?.score ?: t.tmdb?.score,movie?.rating),movie!=null,Modifier.align(Alignment.BottomEnd))
+                        PosterRating(libraryScore(movie,series,details?.score ?: t.tmdb?.score,details?.score != null),movie!=null || series!=null,Modifier.align(Alignment.BottomEnd))
                 }
                 Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -119,7 +119,7 @@ internal fun CollectionStrip(parts:List<Discover.Title>,index:Discover.Index?,cu
                     FocusCard({if(t.tmdbId!=current) Pages.title(t)},Modifier.size(228.dp,128.dp),onFocus={pick=t},travelling=true) {
                         AsyncImage(t.backdrop ?: t.poster,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
                         val movie = index?.movie(t)
-                        PosterRating(posterScore(t.score,movie?.rating), movie!=null, Modifier.align(Alignment.BottomEnd))
+                        PosterRating(libraryScore(movie,known=t.score), movie!=null, Modifier.align(Alignment.BottomEnd))
                         if(t.tmdbId==current) Text("Current film",
                             Modifier.align(Alignment.TopStart).padding(8.dp).background(Color.Black.copy(.8f),RoundedCornerShape(5.dp)).padding(5.dp),color=C.Text,fontSize=12.sp)
                     }

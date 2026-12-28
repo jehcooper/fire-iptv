@@ -1539,7 +1539,14 @@ class PlayerActivity : ComponentActivity() {
     @Composable
     private fun PauseOverlay() {
         AnimatedVisibility(visible = paused && !live, enter = fadeIn(), exit = fadeOut()) {
-            val d = details
+            val item = vodItem
+            val ep = item?.episodeObj
+            val series = remember(item) { ep?.let { e -> SidelineApp.repo.series.value.firstOrNull {
+                it.accountId == e.accountId && it.seriesId == item?.seriesId
+            } } }
+            val score = app.sideline.tv.ui.libraryScore(item?.movie, series)
+            val d = (details ?: score?.let { MovieInfo(title = title) })?.copy(
+                rating = score?.let { "%.1f".format(it) }.orEmpty())
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF22A2C47), Color(0xD92A2C47), Color(0x802A2C47))))) {
                 Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 64.dp, top = 56.dp, bottom = 40.dp)) {
                     if (d?.poster != null) {
