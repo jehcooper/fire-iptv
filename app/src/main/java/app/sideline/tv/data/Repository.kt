@@ -381,7 +381,10 @@ class Repository(private val prefs: Prefs) {
                 }
             }
             // Cached live rows get the single large-file parser first. Keep network downloads parallel.
-            if (fromCache) publishLive(live.awaitAll(), true, liveStart, accounts.filter { it.useLive }.map { it.id })
+            if (fromCache) {
+                publishLive(live.awaitAll(), true, liveStart, accounts.filter { it.useLive }.map { it.id })
+                if (channels.value.isNotEmpty()) FullGuide.load(cacheOnly = true)
+            }
             val vod = accounts.filter { it.useVod }.map { a ->
                 async {
                     if (!fromCache) step("vod:${a.id}", "working", "downloading…")

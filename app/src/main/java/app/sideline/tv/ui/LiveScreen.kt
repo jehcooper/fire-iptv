@@ -306,14 +306,14 @@ fun LiveScreen() {
                                 ChannelLogo(c.logo, Modifier.fillMaxSize())
                             }
                             Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
+                            Column(Modifier.weight(1f).height(36.dp), verticalArrangement = Arrangement.Center) {
                                 Text(c.name, color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 // What's on now, in small text (from the full TV guide).
                                 val nowOn = remember(c.epgId, guideVersion, clock.value) {
                                     if (c.epgId == app.sideline.tv.data.NO_GUIDE) null
                                     else app.sideline.tv.data.FullGuide.nowOn(c.epgId, clock.value)
                                 }
-                                Text(nowOn.orEmpty(), color = C.Faint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (!nowOn.isNullOrBlank()) Text(nowOn, color = C.Faint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (c.key in favs) Text("★", color = C.Gold, fontSize = 18.sp)
                         }

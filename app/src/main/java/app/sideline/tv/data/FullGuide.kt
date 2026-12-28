@@ -35,6 +35,9 @@ object FullGuide {
     private val requests = GuideRequests()
     @Volatile private var loadedAt = 0L
 
+    private var loadedIds: Set<String> = emptySet()
+    private var loadedFiles = ""
+
     val loaded: Boolean get() = programmes.isNotEmpty()
 
     fun forChannel(epgId: String?): List<EpgItem>? = epgId?.lowercase()?.let { programmes[it] }
@@ -103,17 +106,18 @@ object FullGuide {
         names = emptyMap()
         nowOn = emptyMap()
         loadedAt = 0L
+        loadedIds = emptySet()
+        loadedFiles = ""
         _status.value = "Using the provider's basic guide"
         _version.value++
     }
 
-    @Synchronized fun load(force: Boolean = false, remap: Boolean = false) {
+    @Synchronized fun load(force: Boolean = false, remap: Boolean = false, cacheOnly: Boolean = false) {
         val prefs = app.sideline.tv.SidelineApp.prefs
         val repo = app.sideline.tv.SidelineApp.repo
         val source = prefs.guideSource.value
         if (source == "basic") { clear(); return }
-        // Already have a fresh copy in memory: nothing to do.
-        if (!force && !remap && programmes.isNotEmpty() && System.currentTimeMillis() - loadedAt < MAX_AGE) return
+        if (!cacheOnly && !force && !remap && requests.deferCheck()) return
         val token = requests.begin(force, remap)
         if (token == 0L) return
         fun statusIfCurrent(text: String) = synchronized(this@FullGuide) {
@@ -133,14 +137,25 @@ object FullGuide {
 
                 // Only keep guide data for channels you can see.
                 val wanted = repo.channels.value.mapNotNull { it.epgId?.lowercase() }.toHashSet()
+                fun file(id: String) = File(dir, "${id.hashCode()}.xml")
+                fun stamp() = sources.joinToString { (id, _) ->
+                    val f = file(id)
+                    "$id:${f.lastModified()}:${f.length()}"
+                }
+                fun stale(f: File) = !f.isFile || System.currentTimeMillis() - f.lastModified() > MAX_AGE
+                if (cacheOnly && sources.none { file(it.first).isFile }) return@launch
+                if (!force && !remap && System.currentTimeMillis() - loadedAt < MAX_AGE &&
+                    sources.none { stale(file(it.first)) } &&
+                    GuideRequests.unchanged(loadedIds, wanted, loadedFiles, stamp())) return@launch
                 val from = System.currentTimeMillis() / 1000 - 12 * 3600
                 val to = System.currentTimeMillis() / 1000 + 48 * 3600
                 val merged = HashMap<String, MutableList<EpgItem>>()
                 val allNames = HashMap<String, String>()
                 val allNow = HashMap<String, String>()
                 for ((id, url) in sources) {
-                    val f = File(dir, "${id.hashCode()}.xml")
-                    if (force || !f.exists() || System.currentTimeMillis() - f.lastModified() > MAX_AGE) {
+                    val f = file(id)
+                    if (cacheOnly && !f.isFile) continue
+                    if (!cacheOnly && (force || stale(f))) {
                         statusIfCurrent("Downloading the TV guide…")
                         try {
                             ProviderTraffic.run(url, "TV guide") { download(url, f) }
@@ -154,6 +169,8 @@ object FullGuide {
                 merged.values.forEach { it.sortBy { p -> p.start } }
                 synchronized(this@FullGuide) {
                     if (!requests.current(token)) return@launch
+                    loadedIds = wanted
+                    loadedFiles = stamp()
                     programmes = merged
                     names = allNames
                     nowOn = allNow
@@ -171,6 +188,7 @@ object FullGuide {
                     when (requests.finish()) {
                         GuideRequests.Next.REFRESH -> load(force = true)
                         GuideRequests.Next.RELOAD -> reload()
+                        GuideRequests.Next.CHECK -> load()
                         else -> Unit
                     }
                 }
