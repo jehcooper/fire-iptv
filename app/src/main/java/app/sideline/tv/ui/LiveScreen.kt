@@ -2,8 +2,7 @@ package app.sideline.tv.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.progressSemantics
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
 import app.sideline.tv.data.FullGuide
 import app.sideline.tv.data.programmeAt
 import app.sideline.tv.data.programmeProgress
@@ -330,19 +329,30 @@ fun LiveScreen() {
 /** Reserve the two text lines even before guide data arrives. Allow taller font metrics. */
 @Composable
 internal fun ChannelListing(channel: String, title: String?, fraction: Float?, modifier: Modifier = Modifier) {
-    val minimum = with(LocalDensity.current) { 34.sp.toDp() } + 4.dp
-    Column(modifier.heightIn(min = minimum), verticalArrangement = Arrangement.Center) {
+    val hasTitle = !title.isNullOrBlank()
+    // Measure both lines with the actual theme font. A blank guide row reserves
+    // the same line and track, but places only the channel name, centred.
+    Layout(modifier = modifier, content = {
         Text(channel, color = C.Text, fontSize = 14.sp, lineHeight = 17.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (!title.isNullOrBlank()) {
-            Text(title, color = C.Muted, fontSize = 12.sp, lineHeight = 16.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(2.dp))
-            if (fraction == null) Spacer(Modifier.height(2.dp))
-            else Box(Modifier.fillMaxWidth().height(2.dp).progressSemantics(fraction)
+        Text(if (hasTitle) title.orEmpty() else " ", color = C.Muted, fontSize = 12.sp, lineHeight = 16.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (hasTitle && fraction != null) {
+            Box(Modifier.fillMaxWidth().height(2.dp).progressSemantics(fraction)
                 .clip(RoundedCornerShape(1.dp)).background(C.Text.copy(alpha = .19f))) {
                 Spacer(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(C.Accent))
             }
+        }
+    }) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val name = children[0].measure(loose)
+        val programme = children[1].measure(loose)
+        val track = children.getOrNull(2)?.measure(loose)
+        val height = name.height + programme.height + 2.dp.roundToPx() * 2
+        layout(constraints.maxWidth, height) {
+            name.placeRelative(0, if (hasTitle) 0 else (height - name.height) / 2)
+            if (hasTitle) programme.placeRelative(0, name.height)
+            track?.placeRelative(0, height - track.height)
         }
     }
 }
