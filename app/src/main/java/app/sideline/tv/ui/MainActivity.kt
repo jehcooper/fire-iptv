@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
 }
 
 internal class TabEntry {
+    var initialSports by mutableStateOf(false)
     var pending by mutableStateOf<Tab?>(null)
 }
 internal val LocalEntry = androidx.compose.runtime.staticCompositionLocalOf<TabEntry> { error("Missing entry host") }
@@ -145,7 +146,10 @@ private fun Root() {
         val entry = remember { TabEntry() }
         androidx.compose.runtime.CompositionLocalProvider(LocalEntry provides entry) {
         Column(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
-            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) entry.pending = null
+            if (e.type == KeyEventType.KeyDown) {
+                entry.initialSports = false
+                if (e.nativeKeyEvent.repeatCount == 0) entry.pending = null
+            }
             false
         }) {
             CinemaHeader(tab, loading, build) { tab = it }
@@ -193,6 +197,7 @@ private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -
         kotlinx.coroutines.delay(1000)
         if (entry.pending == requested) {
             entry.pending = null
+            entry.initialSports = false
             focus.moveFocus(FocusDirection.Down)
         }
     }
@@ -223,6 +228,7 @@ private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -
             val explicit = t in listOf(Tab.Movies, Tab.Series, Tab.Live, Tab.Sports)
             fun enter() {
                 select(t)
+                entry.initialSports = t == Tab.Sports
                 if (explicit) entry.pending = t
                 else scope.launch {
                     androidx.compose.runtime.withFrameNanos { }

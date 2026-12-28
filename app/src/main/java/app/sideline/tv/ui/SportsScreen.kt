@@ -240,6 +240,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     val hero=priority.firstOrNull()
     val normalDashboard = !listMode && date.isEmpty() && stateF in listOf(StateFilter.ALL,StateFilter.UPCOMING) &&
         favF != FavFilter.FOLLOWED && Desk.on("row:My teams")
+    var fixturesReady by remember(favTeams, normalDashboard) { mutableStateOf(!normalDashboard || favTeams.isEmpty()) }
     var fixtures by remember(favTeams) { mutableStateOf<List<Game>>(emptyList()) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     SafeEffect(favTeams,normalDashboard) {
@@ -253,6 +254,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                 fixtures = (loaded + fixtures).distinctBy { it.id }
             }
             fixtures = loaded.distinctBy { it.id }
+            fixturesReady = true
             repeat(5) { delay(60000L); now = System.currentTimeMillis() }
         }
     }
@@ -287,6 +289,13 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     val vertical = rememberLazyListState()
     val matches = if (!listMode && hero != null && !hero.isFinal && tables == null) rememberMatches(hero) else null
     val watch = hero?.isLive == true && !matches.isNullOrEmpty()
+    val matcherRevision by GameMatcher.updates.collectAsState()
+    val channelsLoading by SidelineApp.repo.loadingLive.collectAsState()
+    val matchesReady = listMode || hero?.isLive != true || watch ||
+        (!channelsLoading && (SidelineApp.repo.channels.value.isEmpty() ||
+            remember(hero.id, matcherRevision, rev) { GameMatcher.cached(hero.id) != null }))
+    val initialReady = tables != null || (fixturesReady && matchesReady &&
+        (date.isEmpty() || schedule != null) && (!watching || playable != null))
     val rows = if (listMode) sections else groups
     var switching by remember { mutableStateOf<String?>(null) }
     val retained = switching?.let { id -> rows.firstOrNull { pair -> pair.second.any { it.id == id } } }
@@ -313,8 +322,9 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
         entry.pending = Tab.Sports
     }
     SafeEffect(entry.pending) { if (entry.pending == null) switching = null }
-    SafeEffect(entry.pending, gameId, preferWatch, listMode, position, tables, controlIndex, sport) {
-        if (entry.pending != Tab.Sports) return@SafeEffect
+    fun entering() = entry.pending == Tab.Sports || entry.initialSports
+    SafeEffect(entry.pending, entry.initialSports, gameId, preferWatch, listMode, position, tables, controlIndex, sport, initialReady) {
+        if (!entering()) return@SafeEffect
         val controls = tables != null || (!preferWatch && gameId == null)
         if (tables == null) {
             actions.scrollToItem(if (controls) controlIndex.coerceAtLeast(0) else 0)
@@ -323,9 +333,13 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
             if (!controls && !preferWatch) vertical.scrollToItem(position)
         }
         val destination = if (controls) control else target
-        while (entry.pending == Tab.Sports) {
+        while (entering()) {
             androidx.compose.runtime.withFrameNanos { }
-            if (entry.pending == Tab.Sports && destination.tryFocus()) entry.pending = null
+            if (entering() && destination.tryFocus()) {
+                entry.pending = null
+                if (initialReady) entry.initialSports = false
+                break
+            }
         }
     }
     Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 24.dp).onPreviewKeyEvent { e->
@@ -404,8 +418,8 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                                     Text("   ${games.size}", color = C.Muted, fontSize = 14.sp)
                                 }
                                 val horizontal = rememberLazyListState()
-                                SafeEffect(entry.pending, gameId, preferWatch, column) {
-                                    if (entry.pending == Tab.Sports && !preferWatch && title == row?.first) horizontal.scrollToItem(column)
+                                SafeEffect(entry.pending, entry.initialSports, gameId, preferWatch, column) {
+                                    if (entering() && !preferWatch && title == row?.first) horizontal.scrollToItem(column)
                                 }
                                 OrderedRow(games, { it.id }, 12.dp, PaddingValues(6.dp), horizontal) { game ->
                                         MatchTile(game, Modifier.width(cardWidth).then(if (!preferWatch && title == row?.first && game.id == gameId) Modifier.focusRequester(target) else Modifier), isMine(game), alertsEnabled(game),
