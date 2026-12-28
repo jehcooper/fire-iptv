@@ -615,8 +615,11 @@ private fun AccountEditor(start: Account, isNew: Boolean, onDone: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     val scope = rememberSafeScope()
     val firstField = remember { FocusRequester() }
-    SafeEffect(Unit) { delay(200); try { firstField.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
+        val window = androidx.compose.ui.platform.LocalWindowInfo.current
+        SafeEffect(window) {
+            while (!window.isWindowFocused || !firstField.tryFocus()) androidx.compose.runtime.withFrameNanos { }
+        }
 
     Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.96f)), contentAlignment = Alignment.Center) {
         LazyColumn(
@@ -746,8 +749,11 @@ private fun OpenSubtitlesEditor(onDone: () -> Unit) {
     var user by remember { mutableStateOf(prefs.osUser.value) }
     var pass by remember { mutableStateOf(prefs.osPass.value) }
     val firstField = remember { FocusRequester() }
-    SafeEffect(Unit) { delay(200); try { firstField.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
+        val window = androidx.compose.ui.platform.LocalWindowInfo.current
+        SafeEffect(window) {
+            while (!window.isWindowFocused || !firstField.tryFocus()) androidx.compose.runtime.withFrameNanos { }
+        }
         Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.96f)), contentAlignment = Alignment.Center) {
             LazyColumn(
                 Modifier.width(720.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface),
@@ -822,8 +828,11 @@ private fun CategoryManager(kind: String, onDone: () -> Unit) {
 private fun KeyEditor(title: String, help: String, label: String, current: String, save: (String) -> Unit, onDone: () -> Unit) {
     var key by remember { mutableStateOf(current) }
     val firstField = remember { FocusRequester() }
-    SafeEffect(Unit) { delay(200); try { firstField.requestFocus() } catch (_: Exception) {} }
     TvDialog(onDone) {
+        val window = androidx.compose.ui.platform.LocalWindowInfo.current
+        SafeEffect(window) {
+            while (!window.isWindowFocused || !firstField.tryFocus()) androidx.compose.runtime.withFrameNanos { }
+        }
         Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.96f)), contentAlignment = Alignment.Center) {
             Column(Modifier.width(720.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(title, color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)

@@ -533,13 +533,15 @@ fun SearchDialog(
 ) {
     var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(initial.length))) }
     val field = remember { FocusRequester() }
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    SafeEffect(Unit) {
-        delay(250)
-        try { field.requestFocus(); keyboard?.show() } catch (_: Exception) {}
-    }
-    fun done() { keyboard?.hide(); onSearch(text.text.trim()) }
     TvDialog(onDismiss) {
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val window = androidx.compose.ui.platform.LocalWindowInfo.current
+        SafeEffect(window) {
+            while (!window.isWindowFocused || !field.tryFocus()) androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            if (window.isWindowFocused) keyboard?.show()
+        }
+        fun done() { keyboard?.hide(); onSearch(text.text.trim()) }
         Box(Modifier.fillMaxSize().background(Color(0xD92A2C47)), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.padding(top = 60.dp).width(720.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(28.dp)) {
                 Text(title, color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
