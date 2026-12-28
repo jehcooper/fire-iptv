@@ -17,7 +17,7 @@ class MoviePresentationTest {
         assertEquals("▶  ★ 8.1",profileRating(posterScore(8.12,"7.0"),true))
         assertEquals("▶  ★ 7.0",profileRating(posterScore(null,"7"),true))
         assertEquals("★ 7.0",profileRating(posterScore(7.0,null),false))
-        assertEquals("▶  ★ —",profileRating(posterScore(0.0,"N/A"),true))
+        assertEquals("▶",profileRating(posterScore(0.0,"N/A"),true))
     }
 
     @Test fun inlinePlotKeepsAllWords() {

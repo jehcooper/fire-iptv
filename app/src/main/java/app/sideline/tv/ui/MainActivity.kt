@@ -310,7 +310,7 @@ private fun LoadingStrip() {
     val active = steps.firstOrNull { it.state == "working" }
     val doneCount = steps.count { it.done }
     val text = when {
-        active != null -> "Updating · ${active.label} (${active.detail})  ·  $doneCount of ${steps.size} done"
+        active != null -> "Updating · ${active.label}${active.detail.orEmpty().takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()}  ·  $doneCount of ${steps.size} done"
         guide.startsWith("Downloading") || guide.startsWith("Reading") -> guide
         else -> null
     } ?: return

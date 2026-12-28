@@ -276,7 +276,7 @@ fun LiveScreen() {
                     ) { _ ->
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(width = 52.dp, height = 28.dp), contentAlignment = Alignment.Center) {
-                                AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.fillMaxSize())
+                                ChannelLogo(c.logo, Modifier.fillMaxSize())
                             }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {

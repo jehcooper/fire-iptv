@@ -92,7 +92,8 @@ fun ChannelMenuHost() {
                     Chip("▲ Move up", false, onClick = { prefs.moveFavourite(c.key, -1) })
                     Chip("▼ Move down", false, onClick = { prefs.moveFavourite(c.key, 1) })
                 }
-                Chip("📺 Choose guide… (now: $guideName" + (if (overrides.containsKey(c.key)) ", your choice)" else ")"), false, onClick = { choosingGuide = true })
+                val shortName = if (guideName.length > 18) guideName.take(17).trimEnd() + "…" else guideName
+            Chip("Choose guide… ($shortName)", false, onClick = { choosingGuide = true })
                 if (wrongGuide) Text("⚠ The provider's guide for this channel looks like it belongs to another channel.", color = C.Gold, fontSize = 12.sp)
                 Chip("✎ Rename", false, onClick = { renaming = true })
                 if (renamed) Chip("↺ Use provider's name", false, onClick = { prefs.renameChannel(c.key, null); close() })

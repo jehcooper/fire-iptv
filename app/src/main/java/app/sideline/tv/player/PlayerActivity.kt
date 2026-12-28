@@ -1130,7 +1130,7 @@ class PlayerActivity : ComponentActivity() {
                         .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = if (prefs.pinnedGames.value.isEmpty()) 36.dp else (36 + 84 * ((prefs.pinnedGames.value.size + 2) / 3)).dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        current?.logo?.let { if (live) AsyncImage(model = it, contentDescription = null, modifier = Modifier.size(width = 96.dp, height = 54.dp)) }
+                        current?.logo?.let { if (live) app.sideline.tv.ui.ChannelLogo(it, Modifier.size(width = 96.dp, height = 54.dp)) }
                         if (live && current?.logo != null) Spacer(Modifier.width(18.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1375,7 +1375,7 @@ class PlayerActivity : ComponentActivity() {
         FocusCard(onClick = onClick, onMenu = onMenu, modifier = modifier.fillMaxWidth().height(62.dp), scaleOnFocus = 1.02f,
             shape = RoundedCornerShape(10.dp)) { _ ->
             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(width = 56.dp, height = 32.dp))
+                app.sideline.tv.ui.ChannelLogo(c.logo, Modifier.size(width = 56.dp, height = 32.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1547,7 +1547,7 @@ class PlayerActivity : ComponentActivity() {
             val score = app.sideline.tv.ui.libraryScore(item?.movie, series)
             val d = (details ?: score?.let { MovieInfo(title = title) })?.copy(
                 rating = score?.let { "%.1f".format(it) }.orEmpty())
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF22A2C47), Color(0xD92A2C47), Color(0x802A2C47))))) {
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(C.Bg.copy(alpha = 242f/255), C.Bg.copy(alpha = 217f/255), C.Bg.copy(alpha = 128f/255))))) {
                 Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 64.dp, top = 56.dp, bottom = 40.dp)) {
                     if (d?.poster != null) {
                         AsyncImage(model = d.poster, contentDescription = null, contentScale = ContentScale.Crop,

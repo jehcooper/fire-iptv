@@ -200,11 +200,13 @@ internal suspend fun playReels(ctx:android.content.Context,items:List<Reel>) {
                                 }
                             }
                         }
-                        if(tab=="Highlights" || tab=="Clips" || tab=="Overview") LazyColumn(Modifier.weight(1f).fillMaxHeight().background(Glass,RoundedCornerShape(10.dp)),contentPadding=PaddingValues(10.dp)) {
+                        if(tab=="Highlights" || tab=="Clips" || tab=="Overview") Column(Modifier.weight(1f).fillMaxHeight().background(Glass,RoundedCornerShape(10.dp)).padding(10.dp)) {
+                            LazyColumn(Modifier.weight(1f)) {
                             item { ArenaText("Latest highlights",18) }
                             if(clips.isEmpty()) item { ArenaText("No clips published yet.",14,C.Muted) }
                             items(clips,key={it.key}) { r->Option(r.headline,r.duration()){scope.launch{playReels(ctx,listOf(r))}} }
-                            if(clips.isNotEmpty()) item { CinemaAction("Highlights Inbox"){inbox=true} }
+                            }
+                            if(clips.isNotEmpty()) CinemaAction("Highlights Inbox"){inbox=true}
                         }
                     }
                     CinemaAction(if(companionMode) "Open Game Centre" else "Full report  ·  Season ranks & channels"){if(companionMode) full=true else more=true}

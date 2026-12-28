@@ -92,8 +92,7 @@ fun ProgramGuide(channels: List<Channel>) {
                 }
             }
             f?.first?.let { channel ->
-                if (!channel.logo.isNullOrBlank()) AsyncImage(model = channel.logo, contentDescription = null,
-                    modifier = Modifier.size(width = 225.dp, height = 98.dp).padding(horizontal = 24.dp))
+                if (!channel.logo.isNullOrBlank()) ChannelLogo(channel.logo, Modifier.size(width = 225.dp, height = 98.dp).padding(horizontal = 24.dp))
             }
         }
 
@@ -105,7 +104,7 @@ fun ProgramGuide(channels: List<Channel>) {
                 // Time ruler with paging.
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(40.dp)) {
                     Row(Modifier.width(chanW), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(java.util.Date(windowStart * 1000)).uppercase(),
+                        Text(java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(windowStart * 1000)).uppercase(), maxLines = 1,
                             color = C.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Chip("◀", false, onClick = { windowStart -= 3600 }, compact = true)
                         Chip("▶", false, onClick = { windowStart += 3600 }, compact = true)
@@ -170,7 +169,7 @@ private fun GuideRow(
         FocusCard(onClick = { onPick(null) }, onFocus = { onFocus(null) }, modifier = Modifier.width(chanW).fillMaxHeight(),
             scaleOnFocus = 1.0f, shape = RoundedCornerShape(2.dp)) { _ ->
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(width = 40.dp, height = 28.dp))
+                ChannelLogo(c.logo, Modifier.size(width = 40.dp, height = 28.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(c.name, color = C.Text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

@@ -18,7 +18,7 @@ import coil.compose.AsyncImage
 fun LivePreview(channel: Channel?, modifier: Modifier = Modifier) {
     Box(modifier.background(C.Surface2), contentAlignment = Alignment.Center) {
         if (!channel?.logo.isNullOrBlank()) {
-            AsyncImage(channel?.logo, null, Modifier.fillMaxSize(0.75f))
+            ChannelLogo(channel?.logo, Modifier.fillMaxSize(0.75f))
         } else {
             Text(channel?.name ?: "Live TV", color = C.Gold, fontWeight = FontWeight.Bold,
                 fontSize = 16.sp, textAlign = TextAlign.Center)

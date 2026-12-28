@@ -48,7 +48,7 @@ class ProfileShelfTest {
     @Test fun missingRatingNeverInventsAScore() {
         assertEquals("▶  ★ 8.4",profileRating(8.42,true))
         assertEquals("★ 8.4",profileRating(8.42,false))
-        assertEquals("★ —",profileRating(null,false))
-        assertEquals("▶  ★ —",profileRating(0.0,true))
+        assertEquals("",profileRating(null,false))
+        assertEquals("▶",profileRating(0.0,true))
     }
 }

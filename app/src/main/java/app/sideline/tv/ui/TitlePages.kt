@@ -257,12 +257,7 @@ private fun TitlePage(page: Page.Title) {
     SafeEffect(actionsFocused) {
         if (actionsFocused) {
             androidx.compose.runtime.withFrameNanos { }
-            val layout = listState.layoutInfo
-            val header = layout.visibleItemsInfo.firstOrNull { it.key == "head" }
-            val brand = layout.visibleItemsInfo.firstOrNull { it.key == "brand" }
-            val fits = header != null && header.size + (brand?.size ?: 0) + layout.mainAxisItemSpacing <= layout.viewportEndOffset
-            if (fits && (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0))
-                listState.animateScrollToItem(0, 0)
+            if (actionsFocused) listState.scrollToItem(0)
         }
     }
     fullPlot?.let { plot -> SynopsisDialog(title, plot) { fullPlot = null } }
@@ -622,7 +617,7 @@ internal fun profileShelf(items: List<Discover.Title>, index: Discover.Index, or
 }
 
 internal fun profileRating(score: Double?, playable: Boolean): String {
-    val value = score?.takeIf { it > 0 && it <= 10 }?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"
+    val value = score?.takeIf { it > 0 && it <= 10 }?.let { "%.1f".format(java.util.Locale.US, it) } ?: return if (playable) "▶" else ""
     return (if (playable) "▶  " else "") + "★ " + value
 }
 
@@ -673,7 +668,9 @@ internal fun posterScore(score: Double?, provider: String?): Double? =
 
 @Composable
 internal fun PosterRating(score: Double?, playable: Boolean, modifier: Modifier) {
-    Text(profileRating(score, playable),
+    val label = profileRating(score, playable)
+    if (label.isEmpty()) return
+    Text(label,
         modifier.padding(6.dp)
             .background(if (playable) Color(0xff006449) else Color(0xec16191f), RoundedCornerShape(5.dp))
             .padding(horizontal=7.dp, vertical=3.dp),

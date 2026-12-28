@@ -349,8 +349,12 @@ private fun GridPoster(
         FocusCard(onClick = onClick, onFocus = onFocus, onMenu = onMenu, travelling = true, scaleOnFocus = if (featured) 1f else 1.035f,
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().aspectRatio(if (landscape) 16f / 9f else 2f / 3f).onFocusChanged { focused = it.hasFocus }) { _ ->
-            AsyncImage(model = still ?: hq ?: image, contentDescription = name, placeholder = ColorPainter(C.Surface2),
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            val art = still ?: hq ?: image
+            var missing by remember(art) { mutableStateOf(art.isNullOrBlank()) }
+            if (missing) Text(name, Modifier.align(Alignment.Center).padding(12.dp), color = C.Gold,
+                fontSize = 16.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            else AsyncImage(model = art, contentDescription = name, placeholder = ColorPainter(C.Surface2),
+                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onError = { missing = true })
             // Rating in the bottom-right corner of the poster.
             if (playable != null) PosterRating(score, playable, Modifier.align(Alignment.BottomEnd))
             else if (badge != null) Text(badge, color = if (badgeColor == C.Live) Color.White else C.Text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
@@ -543,7 +547,7 @@ fun SearchDialog(
             if (window.isWindowFocused) keyboard?.show()
         }
         fun done() { keyboard?.hide(); onSearch(text.text.trim()) }
-        Box(Modifier.fillMaxSize().background(Color(0xD92A2C47)), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 217f/255)), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.padding(top = 60.dp).width(720.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(28.dp)) {
                 Text(title, color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
@@ -670,4 +674,11 @@ internal fun CinemaAction(label: String, selected: Boolean = false, action: () -
                 }, shape)
                 .padding(horizontal = 11.dp, vertical = 6.dp))
     }
+}
+
+@Composable
+internal fun ChannelLogo(url: String?, modifier: Modifier) {
+    if (url.isNullOrBlank()) Spacer(modifier)
+    else AsyncImage(url, null, modifier.background(C.Text.copy(alpha = .55f), RoundedCornerShape(5.dp)).padding(2.dp),
+        contentScale = ContentScale.Fit)
 }

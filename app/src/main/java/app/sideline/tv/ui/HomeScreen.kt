@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.sideline.tv.SidelineApp
@@ -137,7 +138,18 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "hero") { CinemaFeature(latestMovies, atTop && !editing) { editing = true } }
+        item(key = "hero") {
+            var active by remember { mutableStateOf(false) }
+            SafeEffect(active) {
+                if (active) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    listState.scrollToItem(0)
+                }
+            }
+            androidx.compose.foundation.layout.Box(Modifier.onFocusChanged { active = it.hasFocus }.focusGroup()) {
+                CinemaFeature(latestMovies, atTop && !editing) { editing = true }
+            }
+        }
         if (errors.isNotEmpty()) item(key = "provider-status") {
             Column(Modifier.fillMaxWidth().background(C.Surface).padding(horizontal = 14.dp, vertical = 9.dp)) {
                 errors.forEach { Text(it, color = C.Gold, fontSize = 13.sp) }
@@ -253,7 +265,7 @@ fun OnNowCard(c: app.sideline.tv.data.Channel, favourite: Boolean = true, onClic
         travelling = true, modifier = Modifier.width(300.dp).height(132.dp)) { _ ->
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(14.dp)) {
             androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                coil.compose.AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(width = 52.dp, height = 30.dp))
+                ChannelLogo(c.logo, Modifier.size(width = 52.dp, height = 30.dp))
                 androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
                 Text(c.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

@@ -97,7 +97,7 @@ private fun StandingsCard(g: StandGroup, favIds: Set<String>) {
         val to = minOf(g.rows.size, from + 7)
         (to - 7).coerceAtLeast(0) until to
     }
-    FocusCard(onClick = { open = true }, modifier = Modifier.width(340.dp).height(246.dp), travelling = true, scaleOnFocus = 1.02f) { focused ->
+    FocusCard(onClick = { open = true }, modifier = Modifier.width(340.dp), travelling = true, scaleOnFocus = 1.02f) { focused ->
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(l?.tag ?: "", color = C.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
