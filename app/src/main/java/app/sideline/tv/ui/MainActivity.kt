@@ -187,6 +187,15 @@ private fun Root() {
 private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -> Unit) {
     val entry = LocalEntry.current
     val focus = LocalFocusManager.current
+    SafeEffect(entry.pending, loading) {
+        val requested = entry.pending ?: return@SafeEffect
+        if (loading) return@SafeEffect
+        kotlinx.coroutines.delay(1000)
+        if (entry.pending == requested) {
+            entry.pending = null
+            focus.moveFocus(FocusDirection.Down)
+        }
+    }
     val scope = rememberSafeScope()
     val targets = remember { Tab.entries.associateWith { FocusRequester() } }
     val order = remember { listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Movies, Tab.Series, Tab.Sports, Tab.Discover, Tab.Settings) }

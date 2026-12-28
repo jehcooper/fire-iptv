@@ -296,20 +296,36 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     val rowNumber = rows.indexOfFirst { it.first == row?.first }.coerceAtLeast(0)
     val position = if (!listMode) rowNumber else rows.take(rowNumber).sumOf { 1 + it.second.distinctBy { g -> g.id }.size } + 1 + column
     val preferWatch = watch && retained == null
+    val control = remember { FocusRequester() }
+    val controlIndex = when {
+        stateF != StateFilter.ALL -> 5
+        favF != FavFilter.ALL -> 6
+        watching -> 2
+        date.isNotEmpty() -> 1
+        sport != "all" -> -1
+        else -> 0
+    }
+    val strip = rememberLazyListState()
+    fun mark(index: Int) = if (index == controlIndex) Modifier.focusRequester(control) else Modifier
     fun switchView() {
         switching = shownId
         listMode = !listMode
         entry.pending = Tab.Sports
     }
     SafeEffect(entry.pending) { if (entry.pending == null) switching = null }
-    SafeEffect(entry.pending, gameId, preferWatch, listMode, position) {
+    SafeEffect(entry.pending, gameId, preferWatch, listMode, position, tables, controlIndex, sport) {
         if (entry.pending != Tab.Sports) return@SafeEffect
-        actions.scrollToItem(0)
-        if (!preferWatch && gameId == null) return@SafeEffect
-        if (!preferWatch) vertical.scrollToItem(position)
+        val controls = tables != null || (!preferWatch && gameId == null)
+        if (tables == null) {
+            actions.scrollToItem(if (controls) controlIndex.coerceAtLeast(0) else 0)
+            if (controls && controlIndex < 0)
+                strip.scrollToItem(shortcuts.indexOf(sport).coerceAtLeast(0) + if (listMode) 1 else 4)
+            if (!controls && !preferWatch) vertical.scrollToItem(position)
+        }
+        val destination = if (controls) control else target
         while (entry.pending == Tab.Sports) {
             androidx.compose.runtime.withFrameNanos { }
-            if (entry.pending == Tab.Sports && target.tryFocus()) entry.pending = null
+            if (entry.pending == Tab.Sports && destination.tryFocus()) entry.pending = null
         }
     }
     Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 24.dp).onPreviewKeyEvent { e->
@@ -320,19 +336,18 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                 Text(if(listMode) "Sports Hub" else "My Sports", color = C.Text, fontSize = 27.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 5.dp, end = 18.dp))
                 LazyRow(state = actions, horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(5.dp)) {
-                    item { CinemaAction(if (listMode) "My Sports" else "All Games") { switchView() } }
-                    item { CinemaAction(if(date=="") "Schedule ▾" else date.takeLast(4)+" ▾"){picker="date"} }
-                    item { CinemaAction("Watchable only",watching){ Desk.toggle("watch") } }
+                    item { CinemaAction(if (listMode) "My Sports" else "All Games", modifier = mark(0)) { switchView() } }
+                    item { CinemaAction(if(date=="") "Schedule ▾" else date.takeLast(4)+" ▾", modifier = mark(1)){picker="date"} }
+                    item { CinemaAction("Watchable only",watching,mark(2)){ Desk.toggle("watch") } }
                     item { CinemaAction("Highlights  "+clips.count { !it.seen }) { inbox="" } }
                     item { CinemaAction("Customize"){customize=true} }
-                    item { CinemaAction("${stateF.label}  ${counts[stateF] ?: 0} ▾", stateF != StateFilter.ALL) { picker = "state" } }
-                    item { CinemaAction("${favF.label} ▾", favF != FavFilter.ALL) { picker = "fav" } }
+                    item { CinemaAction("${stateF.label}  ${counts[stateF] ?: 0} ▾", stateF != StateFilter.ALL, mark(5)) { picker = "state" } }
+                    item { CinemaAction("${favF.label} ▾", favF != FavFilter.ALL, mark(6)) { picker = "fav" } }
                     item { CinemaAction("Standings ▾") { picker = "tables" } }
                     item { CinemaAction("Settings") { goTo(Tab.Settings) } }
                 }
             }
             if(!listMode && hero!=null) Spotlight(hero,isMine(hero),spoilerFree,{openGame=hero},{inbox=hero.id},matches,if(preferWatch) Modifier.focusRequester(target) else Modifier)
-            val strip = rememberLazyListState()
             SafeEffect(sport,listMode) {
                 if(sport=="all") return@SafeEffect
                 val index = shortcuts.indexOf(sport)
@@ -358,12 +373,12 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                     val games = pool[id].orEmpty()
                     val live = games.count { it.isLive }
                     val summary = if (live > 0) "  ·  $live live" else "  ·  ${games.size}"
-                    CinemaAction(name + summary, id == sport) { selectLeague(id) }
+                    CinemaAction(name + summary, id == sport, if (id == sport) mark(-1) else Modifier) { selectLeague(id) }
                 }
             }
         } else {
             Chip("Tables  ·  ${Leagues.byId(tables!!)?.name.orEmpty()} ▾", true, { picker = "tables" },
-                modifier = Modifier.padding(8.dp), compact = true)
+                modifier = Modifier.padding(8.dp).focusRequester(control), compact = true)
         }
 
         val t = tables

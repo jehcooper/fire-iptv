@@ -103,10 +103,7 @@ private fun <T> VodBrowser(
     var query by rememberSaveable { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     val searchBar = remember { FocusRequester() }
-    if (all.isEmpty()) {
-        EmptyState(emptyTitle, "Add an account with \"On-demand\" ticked in Settings, or wait for loading to finish.")
-        return
-    }
+
     val visibleCats = remember(cats, hidden) { cats.filter { "$kind:${it.accountId}:${it.id}" !in hidden } }
 
     // Everything in a hidden category is left out of "All", "Recently added" and search.
@@ -236,7 +233,9 @@ private fun <T> VodBrowser(
                 SearchButton(query, "Search all titles in every category", onClick = { searching = true }, modifier = Modifier.focusRequester(searchBar))
                 Spacer(Modifier.height(10.dp))
             }
-            if (selected == FEATURED && featured != null) {
+            if (all.isEmpty()) {
+                EmptyState(emptyTitle, "Add an account with on-demand titles in Settings, or wait for loading to finish.")
+            } else if (selected == FEATURED && featured != null) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalLandscape provides isSeries) { featured() }
             } else if (selected == CONTINUE) {
                 LazyVerticalGrid(

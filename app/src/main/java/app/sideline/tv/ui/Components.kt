@@ -658,8 +658,13 @@ fun PairCodeHost() {
 
 @Composable
 internal fun CinemaAction(label: String, selected: Boolean = false, action: () -> Unit) {
+    CinemaAction(label, selected, Modifier, action)
+}
+
+@Composable
+internal fun CinemaAction(label: String, selected: Boolean = false, modifier: Modifier, action: () -> Unit) {
     val shape = RoundedCornerShape(6.dp)
-    FocusCard(onClick = action, shape = shape, scaleOnFocus = 1f) { focused ->
+    FocusCard(onClick = action, modifier = modifier, shape = shape, scaleOnFocus = 1f) { focused ->
         Text(label, color = if (focused) C.OnAccent else if (selected) C.Gold else C.Text,
             maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.background(when {

@@ -150,17 +150,25 @@ fun LiveScreen() {
         return "${c.name}  (${counts["${c.accountId}:${c.id}"] ?: 0})"
     }
 
+    val entry = LocalEntry.current
+    var fromGuide by remember { mutableStateOf(false) }
+    val ids = remember(cats) { cats.map { it.accountId + ":" + it.id }.distinct() }
     if (guide) {
+        val guideTarget = remember { FocusRequester() }
+        val categories = androidx.compose.foundation.lazy.rememberLazyListState()
+        val chosen = selected.takeIf { it in ids } ?: FAV
+        EnterTab(Tab.Live, guideTarget, ids.indexOf(chosen) + 2, categories, chosen)
+        fun mark(id: String) = if (chosen == id) Modifier.focusRequester(guideTarget) else Modifier
         // Full-width TV guide; categories become a row of chips across the top.
         Column(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
             Text("TV Guide", color = C.Text, fontSize = 29.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                 modifier = Modifier.padding(end = 18.dp))
-            TvRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(6.dp)) {
-                item { CinemaAction("List view") { guide = false } }
-                item { CinemaAction("★ Favourites", selected == FAV) { selected = FAV } }
+            TvRow(state = categories, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(6.dp)) {
+                item { CinemaAction("List view") { fromGuide = true; guide = false; entry.pending = Tab.Live } }
+                item { CinemaAction("★ Favourites", selected == FAV, mark(FAV)) { selected = FAV } }
                 items((cats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
-                    CinemaAction(catLabel(c), selected == "${c.accountId}:${c.id}") { selected = "${c.accountId}:${c.id}" }
+                    CinemaAction(catLabel(c), selected == "${c.accountId}:${c.id}", mark(c.accountId + ":" + c.id)) { selected = "${c.accountId}:${c.id}" }
                 }
                 }
             }
@@ -176,23 +184,27 @@ fun LiveScreen() {
         // Coming in from the left menu, the cursor lands on Favourites.
         val favReq = remember { FocusRequester() }
         val rail = androidx.compose.foundation.lazy.rememberLazyListState()
-        val useFav = favs.isNotEmpty() || cats.isEmpty()
-        EnterTab(Tab.Live, favReq, if (useFav) 2 else 4, rail)
+        val default = if (favs.isNotEmpty() || ids.isEmpty()) FAV else ids.first()
+        val landing = if (fromGuide && (selected in ids || selected in listOf(SEARCH, FAV, RECENT))) selected else default
+        val index = when (landing) { SEARCH -> 1; FAV -> 2; RECENT -> 3; else -> ids.indexOf(landing) + 4 }
+        fun mark(id: String) = if (landing == id) Modifier.focusRequester(favReq) else Modifier
+        EnterTab(Tab.Live, favReq, index, rail, landing)
+        SafeEffect(entry.pending) { if (entry.pending == null) fromGuide = false }
         LazyColumn(Modifier.width(270.dp), state = rail, verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
-            item { CategoryItem("TV guide view", false, selectOnFocus = false) { guide = true } }
+            item { CategoryItem("TV guide view", false, selectOnFocus = false) { guide = true; entry.pending = Tab.Live } }
             item {
                 // OK always opens the search window (with the last search filled in);
                 // ▶ goes straight to the search bar on the right.
                 CategoryItem("Search", selected == SEARCH, selectOnFocus = false,
-                    modifier = Modifier.focusProperties { if (selected == SEARCH) right = searchBar.orDefault() }) {
+                    modifier = mark(SEARCH).focusProperties { if (selected == SEARCH) right = searchBar.orDefault() }) {
                     selected = SEARCH
                     searching = true
                 }
             }
-            item { CategoryItem("Favourites (${favs.size})", selected == FAV, modifier = if (useFav) Modifier.focusRequester(favReq) else Modifier) { selected = FAV } }
-            item { CategoryItem("Recent (${recent.size})", selected == RECENT) { selected = RECENT } }
+            item { CategoryItem("Favourites (${favs.size})", selected == FAV, modifier = mark(FAV)) { selected = FAV } }
+            item { CategoryItem("Recent (${recent.size})", selected == RECENT, modifier = mark(RECENT)) { selected = RECENT } }
             items((cats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
-                CategoryItem(catLabel(c), modifier = if (!useFav && c == cats.firstOrNull()) Modifier.focusRequester(favReq) else Modifier, selected = selected == "${c.accountId}:${c.id}", onMenu = {
+                CategoryItem(catLabel(c), modifier = mark(c.accountId + ":" + c.id), selected = selected == "${c.accountId}:${c.id}", onMenu = {
                     Confirm.ask("Hide \"${c.name}\"?", "You can show it again in Settings → Show or hide categories.", "Hide", destructive = true) {
                         prefs.toggleHidden("live:${c.accountId}:${c.id}")
                     }
