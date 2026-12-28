@@ -533,6 +533,7 @@ fun SearchDialog(
 ) {
     var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(initial.length))) }
     val field = remember { FocusRequester() }
+    val submit = remember { FocusRequester() }
     TvDialog(onDismiss) {
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         val window = androidx.compose.ui.platform.LocalWindowInfo.current
@@ -557,11 +558,11 @@ fun SearchDialog(
                         focusedBorderColor = C.Accent, unfocusedBorderColor = C.Surface2,
                         focusedTextColor = C.Text, unfocusedTextColor = C.Text, cursorColor = C.Accent,
                     ),
-                    modifier = Modifier.fillMaxWidth().focusRequester(field),
+                    modifier = Modifier.fillMaxWidth().focusProperties { down = submit.orDefault() }.focusRequester(field),
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Chip(actionLabel, true, onClick = { done() })
+                    Chip(actionLabel, true, onClick = { done() }, modifier = Modifier.focusRequester(submit))
                     if (actionLabel == "Search") Chip("Clear", false, onClick = { text = androidx.compose.ui.text.input.TextFieldValue("") })
                     Chip("Cancel", false, onClick = onDismiss)
                 }
