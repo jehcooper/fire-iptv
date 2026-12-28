@@ -228,7 +228,7 @@ private fun <T> VodBrowser(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(heading, color = C.Text, fontSize = 32.sp, fontFamily = serif, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (selected != FEATURED && selected != CONTINUE)
+                if (selected != ALL && selected != FEATURED && selected != CONTINUE)
                     CinemaAction("Sort  ·  ${SORTS.firstOrNull { it.first == sortId }?.second ?: "Provider order"} ▾") { sorting = true }
                 CinemaAction("Search") { searching = true }
             }
