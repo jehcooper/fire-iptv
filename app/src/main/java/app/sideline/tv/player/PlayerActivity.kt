@@ -1196,7 +1196,8 @@ class PlayerActivity : ComponentActivity() {
                                     Spacer(Modifier.width(10.dp))
                                 }
                                 if (catchUp) { Pill("CATCH-UP", C.Gold); Spacer(Modifier.width(10.dp)) }
-                                Text(title, color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(title, color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             }
                             if (subtitle.isNotBlank()) Text(subtitle, color = C.Muted, fontSize = 15.sp)
                         }
