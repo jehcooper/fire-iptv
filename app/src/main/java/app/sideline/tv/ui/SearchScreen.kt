@@ -29,6 +29,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +68,8 @@ fun SearchScreen() {
     val session = remember(query) { SearchSession(query.trim()) }
     val q = session.query
     val r = session.results
+    val navigation = remember(session) { SearchFocus() }
+    val first = r.order.firstOrNull()
     var credits by remember(session) { mutableStateOf(emptyList<Discover.Title>()) }
     val latestIndex by androidx.compose.runtime.rememberUpdatedState(index)
     SafeEffect(session, index) {
@@ -110,9 +115,11 @@ fun SearchScreen() {
         Text("Search", color = C.Text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
         Text("Titles, actors, directors, genres or keywords (e.g. \"heist\", \"Pedro Pascal\", \"Comedy\")", color = C.Muted, fontSize = 14.sp,
             modifier = Modifier.padding(bottom = 10.dp))
-        SearchButton(query, "OK to type…", onClick = { typing = true })
+        SearchButton(query, "OK to type…", onClick = { typing = true },
+            modifier = Modifier.focusProperties { down = navigation.down() })
         Spacer(Modifier.size(12.dp))
 
+        androidx.compose.runtime.key(session) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 80.dp)) {
             if (query.trim().length < 2) {
                 if (!Tmdb.configured) item { Text("Add a TMDB key in Settings to search actors, genres and everything that isn't in your library.", color = C.Muted) }
@@ -123,7 +130,9 @@ fun SearchScreen() {
                             Column {
                                 Text(label, color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    genres.filter { it.isTv == tv }.forEach { g -> GenreChip(g) }
+                                    genres.filter { it.isTv == tv }.forEachIndexed { i, g ->
+                                        GenreChip(g, navigation.card(i == 0 && (!tv || genres.none { !it.isTv })))
+                                    }
                                 }
                             }
                         }
@@ -146,10 +155,11 @@ fun SearchScreen() {
                             }, key = { x ->
                                 when (x) { is app.sideline.tv.data.Movie -> "m" + x.key; is app.sideline.tv.data.Series -> "s${x.accountId}:${x.seriesId}"; else -> x.hashCode() }
                             }) { x ->
+                                val nav = navigation.card(first == "lib" && x == r.lib.first())
                                 when (x) {
-                                    is app.sideline.tv.data.Movie -> PosterCard(x.name, x.poster, onClick = { Pages.movie(x) }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = x)) },
+                                    is app.sideline.tv.data.Movie -> PosterCard(x.name, x.poster, modifier = nav, onClick = { Pages.movie(x) }, kind = "movie", onMenu = { TitleOptions.show(OptTarget(movie = x)) },
                                         playable = true, score = libraryScore(x))
-                                    is app.sideline.tv.data.Series -> PosterCard(x.name, x.cover, onClick = { Pages.series(x) }, kind = "series", onMenu = { TitleOptions.show(OptTarget(series = x)) },
+                                    is app.sideline.tv.data.Series -> PosterCard(x.name, x.cover, modifier = nav, onClick = { Pages.series(x) }, kind = "series", onMenu = { TitleOptions.show(OptTarget(series = x)) },
                                         badge = "▶ Series", badgeColor = C.Live, badgeTextColor = androidx.compose.ui.graphics.Color.White)
                                 }
                             }
@@ -159,20 +169,20 @@ fun SearchScreen() {
                 if (part == "tags") item(key = "tags") {
                     Section("Genres & keywords") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!r.keywordsFirst) r.genres.forEach { g -> GenreChip(g) }
+                            if (!r.keywordsFirst) r.genres.forEach { g -> GenreChip(g, navigation.card(first == "tags" && !r.keywordsFirst && g == r.genres.first())) }
                             r.keywords.forEach { k ->
-                                Chip("# ${k.name}", false, compact = true, onClick = {
+                                Chip("# ${k.name}", false, modifier = navigation.card(first == "tags" && (r.keywordsFirst || r.genres.isEmpty()) && k == r.keywords.first()), compact = true, onClick = {
                                     Pages.open(Page.Tags(listOf(k)))
                                 })
                             }
-                            if (r.keywordsFirst) r.genres.forEach { g -> GenreChip(g) }
+                            if (r.keywordsFirst) r.genres.forEach { g -> GenreChip(g, navigation.card(first == "tags" && !r.keywordsFirst && g == r.genres.first())) }
                         }
                     }
                 }
                 if (part == "titles") homeShelf(key = "titles") {
                     Section("Movies & series") {
                         GlideRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
-                            items(r.titles.distinctBy { (if (it.isTv) "t" else "m") + it.tmdbId }, key = { (if (it.isTv) "t" else "m") + it.tmdbId }) { t -> TitlePoster(t, index) }
+                            items(r.titles.distinctBy { (if (it.isTv) "t" else "m") + it.tmdbId }, key = { (if (it.isTv) "t" else "m") + it.tmdbId }) { t -> TitlePoster(t, index, navigation.card(first == "titles" && t == r.titles.first())) }
                         }
                     }
                 }
@@ -180,7 +190,7 @@ fun SearchScreen() {
                     Section("People") {
                         TvRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                             items((r.people).distinctBy { it.id }, key = { it.id }) { p ->
-                                FocusCard(onClick = { Pages.open(Page.Person(p.id, p.name, p.photo)) }, modifier = Modifier.width(150.dp)) { _ ->
+                                FocusCard(onClick = { Pages.open(Page.Person(p.id, p.name, p.photo)) }, modifier = navigation.card(first == "people" && p == r.people.first()).width(150.dp)) { _ ->
                                     Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                         AsyncImage(model = p.photo, contentDescription = null, contentScale = ContentScale.Crop,
                                             modifier = Modifier.size(96.dp).clip(CircleShape).background(C.Surface2))
@@ -200,6 +210,7 @@ fun SearchScreen() {
                     item { Text("Nothing found for “$query”.", color = C.Muted) }
             }
         }
+        }
     }
 
     if (typing) SearchDialog(query, "Search titles, people, genres", onSearch = { query = it; typing = false }, onDismiss = { typing = false })
@@ -214,8 +225,28 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun GenreChip(g: TmdbApi.Genre) {
-    Chip(g.name, false, compact = true, onClick = {
+private fun GenreChip(g: TmdbApi.Genre, modifier: Modifier) {
+    Chip(g.name, false, modifier = modifier, compact = true, onClick = {
         Pages.open(Page.Browse("${g.name} ${if (g.isTv) "series" else "movies"}") { TmdbApi.discover(g.isTv, genreId = g.id, pages = 3) })
     })
+}
+
+private class SearchFocus {
+    private var first: FocusRequester? = null
+    private var previous: FocusRequester? = null
+
+    fun down(): FocusRequester {
+        val last = previous?.orDefault()
+        return if (last != null && last !== FocusRequester.Default) last else first?.orDefault() ?: FocusRequester.Default
+    }
+
+    @Composable
+    fun card(leading: Boolean): Modifier {
+        val request = remember(this) { FocusRequester() }
+        androidx.compose.runtime.DisposableEffect(request, leading) {
+            if (leading) first = request
+            onDispose { if (first === request) first = null }
+        }
+        return Modifier.focusRequester(request).onFocusChanged { if (it.hasFocus) previous = request }
+    }
 }
