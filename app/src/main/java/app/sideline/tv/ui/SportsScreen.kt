@@ -280,27 +280,39 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
     val matches = if (!listMode && hero != null && !hero.isFinal && tables == null) rememberMatches(hero) else null
     val watch = hero?.isLive == true && !matches.isNullOrEmpty()
     val rows = if (listMode) sections else groups
-    val row = rows.firstOrNull { it.second.isNotEmpty() }
-    val gameId = row?.second?.firstOrNull()?.id
-    SafeEffect(entry.pending, gameId, watch, listMode, rows.indexOfFirst { it.first == row?.first }) {
+    var switching by remember { mutableStateOf<String?>(null) }
+    val retained = switching?.let { id -> rows.firstOrNull { pair -> pair.second.any { it.id == id } } }
+    val row = retained ?: rows.firstOrNull { it.second.isNotEmpty() }
+    val gameId = if (retained == null) row?.second?.firstOrNull()?.id else switching
+    val column = row?.second?.distinctBy { it.id }?.indexOfFirst { it.id == gameId }?.coerceAtLeast(0) ?: 0
+    val rowNumber = rows.indexOfFirst { it.first == row?.first }.coerceAtLeast(0)
+    val position = if (!listMode) rowNumber else rows.take(rowNumber).sumOf { 1 + it.second.distinctBy { g -> g.id }.size } + 1 + column
+    val preferWatch = watch && retained == null
+    fun switchView() {
+        switching = shownId
+        listMode = !listMode
+        entry.pending = Tab.Sports
+    }
+    SafeEffect(entry.pending) { if (entry.pending == null) switching = null }
+    SafeEffect(entry.pending, gameId, preferWatch, listMode, position) {
         if (entry.pending != Tab.Sports) return@SafeEffect
         actions.scrollToItem(0)
-        if (!watch && gameId == null) return@SafeEffect
-        if (!watch) vertical.scrollToItem(rows.indexOfFirst { it.first == row?.first })
+        if (!preferWatch && gameId == null) return@SafeEffect
+        if (!preferWatch) vertical.scrollToItem(position)
         while (entry.pending == Tab.Sports) {
             androidx.compose.runtime.withFrameNanos { }
             if (entry.pending == Tab.Sports && target.tryFocus()) entry.pending = null
         }
     }
     Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 24.dp).onPreviewKeyEvent { e->
-        if(tables==null && e.key==Key.Menu) { if(e.type==KeyEventType.KeyUp) listMode=!listMode;true } else false
+        if(tables==null && e.key==Key.Menu) { if(e.type==KeyEventType.KeyUp) switchView();true } else false
     }) {
         if (tables == null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(if(listMode) "Sports Hub" else "My Sports", color = C.Text, fontSize = 27.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 5.dp, end = 18.dp))
                 LazyRow(state = actions, horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(5.dp)) {
-                    item { CinemaAction(if (listMode) "My Sports" else "All Games") { listMode = !listMode } }
+                    item { CinemaAction(if (listMode) "My Sports" else "All Games") { switchView() } }
                     item { CinemaAction(if(date=="") "Schedule ▾" else date.takeLast(4)+" ▾"){picker="date"} }
                     item { CinemaAction("Watchable only",watching){ Desk.toggle("watch") } }
                     item { CinemaAction("Highlights  "+clips.count { !it.seen }) { inbox="" } }
@@ -311,7 +323,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                     item { CinemaAction("Settings") { goTo(Tab.Settings) } }
                 }
             }
-            if(!listMode && hero!=null) Spotlight(hero,isMine(hero),spoilerFree,{openGame=hero},{inbox=hero.id},matches,if(watch) Modifier.focusRequester(target) else Modifier)
+            if(!listMode && hero!=null) Spotlight(hero,isMine(hero),spoilerFree,{openGame=hero},{inbox=hero.id},matches,if(preferWatch) Modifier.focusRequester(target) else Modifier)
             val strip = rememberLazyListState()
             SafeEffect(sport,listMode) {
                 if(sport=="all") return@SafeEffect
@@ -360,19 +372,19 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                             if(title=="League standings") StandingsSection(all,favTeams,order.map { it+"|standings" }.toSet())
                             else Column {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
-                                    if (title == "Live") Text("●  ", color = C.Live, fontSize = 16.sp)
-                                    Text(if (title == "Live") "Live now" else title, color = C.Text,
+                                    if (title == "Live now") Text("●  ", color = C.Live, fontSize = 16.sp)
+                                    Text(title, color = C.Text,
                                         fontWeight = FontWeight.Bold, fontSize = 20.sp)
                                     Text("   ${games.size}", color = C.Muted, fontSize = 14.sp)
                                 }
                                 val horizontal = rememberLazyListState()
-                                SafeEffect(entry.pending, gameId, watch) {
-                                    if (entry.pending == Tab.Sports && !watch && title == row?.first) horizontal.scrollToItem(0)
+                                SafeEffect(entry.pending, gameId, preferWatch, column) {
+                                    if (entry.pending == Tab.Sports && !preferWatch && title == row?.first) horizontal.scrollToItem(column)
                                 }
                                 GlideRow(scrollState = horizontal, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
                                     items(games.distinctBy { it.id }, key = { it.id }) { game ->
-                                        MatchTile(game, Modifier.width(cardWidth).then(if (!watch && title == row?.first && game.id == gameId) Modifier.focusRequester(target) else Modifier), isMine(game), alertsEnabled(game),
-                                            spoilerFree, { if(title=="Highlights") inbox=game.id else openGame = game }, { SidelineApp.scores.toggleAlerts(game) })
+                                        MatchTile(game, Modifier.width(cardWidth).then(if (!preferWatch && title == row?.first && game.id == gameId) Modifier.focusRequester(target) else Modifier), isMine(game), alertsEnabled(game),
+                                            spoilerFree, { if(title=="Highlights") inbox=game.id else openGame = game }, { shownId = game.id })
                                     }
                                 }
                             }
@@ -396,7 +408,6 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
                                 shownId = g.id
                                 try { detailsFirst.requestFocus() } catch (_: IllegalStateException) {}
                             },
-                            onMenu = { SidelineApp.scores.toggleAlerts(g) },
                         )
                     }
                 }
@@ -440,7 +451,7 @@ fun SportsScreen(goTo: (Tab) -> Unit) {
 @Composable
 private fun GameListRow(
     g: Game, standTick: Int, followed: Boolean, pinned: Boolean, spoilerFree: Boolean, selected: Boolean,
-    modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit, onMenu: () -> Unit,
+    modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit,
 ) {
     val tag = Leagues.byId(g.leagueId)?.tag ?: ""
     val end = if (g.startMillis > 0) g.startMillis + estDurationMin(g.leagueId) * 60_000L else 0L
@@ -449,7 +460,7 @@ private fun GameListRow(
         g.isLive && end > g.startMillis -> ((System.currentTimeMillis() - g.startMillis).toFloat() / (end - g.startMillis)).fracIn(0.03f, 0.97f)
         else -> 0f
     }
-    FocusCard(onClick = onClick, onFocus = onFocus, onMenu = onMenu, modifier = modifier.fillMaxWidth(),
+    FocusCard(onClick = onClick, onFocus = onFocus, modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp), scaleOnFocus = 1.01f) { focused ->
         if (selected && !focused) Box(Modifier.matchParentSize().background(C.Accent.copy(alpha = 0.08f)))
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1055,10 +1066,10 @@ fun VideoListDialog(title: String, vids: List<app.sideline.tv.data.Recaps.Video>
 
 @Composable
 private fun MatchTile(game: Game, modifier: Modifier, favourite: Boolean, alerts: Boolean,
-                      hidden: Boolean, open: () -> Unit, toggle: () -> Unit) {
+                      hidden: Boolean, open: () -> Unit, focused: () -> Unit) {
     val edge = C.hex(game.home?.color, Color(0xFF346598))
     val shape = RoundedCornerShape(9.dp)
-    FocusCard(onClick = open, onMenu = toggle, travelling = true, modifier = modifier.height(138.dp),
+    FocusCard(onClick = open, onFocus = focused, travelling = true, modifier = modifier.height(138.dp),
         shape = shape, scaleOnFocus = 1.018f) { focus ->
         androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
             drawRect(Color(0xFF070B12))

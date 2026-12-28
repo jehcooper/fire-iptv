@@ -4,7 +4,8 @@ A personal IPTV player for Fire TV (Fire OS, Android-based models only). It does
 
 - Several Xtream Codes accounts in one place: choose for each whether it supplies live channels, movies & series, or both.
 - Sports home screen: favourite leagues and teams, live and upcoming games, final scores.
-- Score pop-ups while you watch, for games you follow (Menu ≡ on a game) and, optionally, any game your teams play.
+- ≡ switches between My Sports and Sports Hub, keeping the current game when available.
+- Score pop-ups while you watch, for games you follow (use Alerts on/off in game details) and, optionally, any game your teams play.
 - "Take me to the game": finds the channel showing a game from channel names, ESPN's broadcaster list and your TV guide. Best effort.
 - Auto-failover to a backup copy of a channel when a stream dies or stalls.
 - ◀ in the player jumps back to the previous channel. ≡ watches the current show from the start (catch-up providers only).
