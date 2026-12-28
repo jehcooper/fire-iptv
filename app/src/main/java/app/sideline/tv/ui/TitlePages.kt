@@ -161,6 +161,8 @@ private fun TitlePage(page: Page.Title) {
     val ctx = LocalContext.current
     val prefs = SidelineApp.prefs
     val index = rememberLibraryIndex()
+    val refreshing by SidelineApp.repo.loading.collectAsState()
+    val checking = index == null || refreshing
     val isTv = page.t?.isTv ?: (page.series != null)
     val libMovie = page.movie ?: page.t?.takeIf { !it.isTv }?.let { index?.movie(it) }
     val libSeries = page.series ?: page.t?.takeIf { it.isTv }?.let { index?.series(it) }
@@ -339,7 +341,7 @@ private fun TitlePage(page: Page.Title) {
                         },compact=true)
                         else d?.crew?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp)) }
                         if (libMovie == null && libSeries == null) {
-                            Text("Not in your IPTV library — you can still watch the trailer and explore.", color = C.Gold, fontSize = 14.sp,
+                            Text(if (checking) "Checking your library…" else "Not in your IPTV library — you can still watch the trailer and explore.", color = C.Gold, fontSize = 14.sp,
                                 modifier = Modifier.padding(top = 10.dp))
                         }
 
@@ -359,7 +361,7 @@ private fun TitlePage(page: Page.Title) {
                             if (initialFocus && firstKind != "pending") {
                                 if (firstKind == "back") delay(200)
                                 androidx.compose.runtime.withFrameNanos { }
-                                if (initialFocus && first.tryFocus() && firstKind != "back") initialFocus = false
+                                if (initialFocus && first.tryFocus() && firstKind != "back" && (firstKind == "play" || !checking)) initialFocus = false
                             }
                         }
                         fun fm(kind: String) = if (kind == firstKind) Modifier.focusRequester(first) else Modifier
