@@ -36,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusRequester
 import app.sideline.tv.ui.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -221,13 +223,27 @@ private fun <T> VodBrowser(
                 FIND -> "Search results"
                 else -> visibleCats.firstOrNull { "${it.accountId}:${it.id}" == selected }?.name.orEmpty()
             }
+            val firstButton = remember { FocusRequester() }
+            val grid = remember { FocusRequester() }
+            val header = LocalEntry.current.headers.getValue(if (isSeries) Tab.Series else Tab.Movies)
+            val showSort = selected != ALL && selected != FEATURED && selected != CONTINUE
+            fun headingButton(first: Boolean) = Modifier.focusProperties {
+                up = header.orDefault()
+                down = grid.orDefault()
+            }.then(if (first) Modifier.focusRequester(firstButton) else Modifier)
+            val gridEntry = Modifier.focusRequester(grid).focusRestorer().focusProperties {
+                exit = { direction ->
+                    if (direction == androidx.compose.ui.focus.FocusDirection.Up) firstButton.orDefault()
+                    else FocusRequester.Default
+                }
+            }.focusGroup()
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(heading, color = C.Text, fontSize = 32.sp, fontFamily = serif, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (selected != ALL && selected != FEATURED && selected != CONTINUE)
-                    CinemaAction("Sort  ·  ${SORTS.firstOrNull { it.first == sortId }?.second ?: "Provider order"} ▾") { sorting = true }
-                CinemaAction("Search") { searching = true }
+                if (showSort)
+                    CinemaAction("Sort  ·  ${SORTS.firstOrNull { it.first == sortId }?.second ?: "Provider order"} ▾", modifier = headingButton(true)) { sorting = true }
+                CinemaAction("Search", modifier = headingButton(!showSort)) { searching = true }
             }
             if (selected == FIND) {
                 SearchButton(query, "Search all titles in every category", onClick = { searching = true }, modifier = Modifier.focusRequester(searchBar))
@@ -239,6 +255,7 @@ private fun <T> VodBrowser(
                 androidx.compose.runtime.CompositionLocalProvider(LocalLandscape provides isSeries) { featured() }
             } else if (selected == CONTINUE) {
                 LazyVerticalGrid(
+                    modifier = gridEntry,
                     columns = GridCells.Adaptive(240.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -251,6 +268,7 @@ private fun <T> VodBrowser(
             } else androidx.compose.runtime.key(section) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalPosterFill provides true, LocalLandscape provides (isSeries && selected != EVERYTHING)) {
                     LazyVerticalGrid(
+                        modifier = gridEntry,
                         columns = GridCells.Fixed(if (isSeries && selected != EVERYTHING) 3 else 5),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),

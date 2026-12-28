@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
 }
 
 internal class TabEntry {
+    val headers = Tab.entries.associateWith { FocusRequester() }
     var initialSports by mutableStateOf(false)
     var pending by mutableStateOf<Tab?>(null)
 }
@@ -202,7 +203,7 @@ private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -
         }
     }
     val scope = rememberSafeScope()
-    val targets = remember { Tab.entries.associateWith { FocusRequester() } }
+    val targets = entry.headers
     val order = remember { listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Movies, Tab.Series, Tab.Sports, Tab.Discover, Tab.Settings) }
     var profile by remember { mutableStateOf(false) }
     if (profile) ProfilesDialog(onDismiss = { profile = false })
