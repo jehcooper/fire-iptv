@@ -53,11 +53,10 @@ private data class Slot(val item: EpgItem?, val start: Long, val end: Long)
  * The window is 2½ hours; "Earlier" / "Later" move it by an hour.
  */
 @Composable
-fun ProgramGuide(channels: List<Channel>) {
+fun ProgramGuide(channels: List<Channel>, time: androidx.compose.runtime.MutableLongState) {
     val ctx = LocalContext.current
-    // Window start, rounded down to the half hour.
     val nowSec = System.currentTimeMillis() / 1000
-    var windowStart by remember { mutableLongStateOf(nowSec - nowSec % 1800) }
+    var windowStart by time
     val windowLen = 150 * 60L
     var focused by remember(channels, windowStart) { mutableStateOf<Pair<Channel, EpgItem?>?>(null) }
     val savedReminders by SidelineApp.reminders.list.collectAsState()

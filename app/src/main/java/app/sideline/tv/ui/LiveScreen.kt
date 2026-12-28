@@ -165,6 +165,10 @@ fun LiveScreen() {
     var fromGuide by remember { mutableStateOf(false) }
     val ids = remember(cats) { cats.map { it.accountId + ":" + it.id }.distinct() }
     if (guide) {
+        val guideTime = remember {
+            val now = System.currentTimeMillis() / 1000
+            androidx.compose.runtime.mutableLongStateOf(now - now % 1800)
+        }
         val guideTarget = remember { FocusRequester() }
         val categories = androidx.compose.foundation.lazy.rememberLazyListState()
         val chosen = selected.takeIf { it in ids } ?: FAV
@@ -184,7 +188,7 @@ fun LiveScreen() {
                 }
             }
             if (list.isEmpty()) Text("No channels in this category.", color = C.Muted, modifier = Modifier.padding(16.dp))
-            else androidx.compose.runtime.key(result.first) { ProgramGuide(list) }
+            else androidx.compose.runtime.key(result.first) { ProgramGuide(list, guideTime) }
         }
         return
     }
