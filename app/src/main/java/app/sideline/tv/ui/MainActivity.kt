@@ -102,6 +102,8 @@ class MainActivity : ComponentActivity() {
 }
 
 internal class TabEntry {
+    var upFromHome = false
+    var homeTop by mutableStateOf(0)
     val headers = Tab.entries.associateWith { FocusRequester() }
     var initialSports by mutableStateOf(false)
     var pending by mutableStateOf<Tab?>(null)
@@ -147,6 +149,7 @@ private fun Root() {
         val entry = remember { TabEntry() }
         androidx.compose.runtime.CompositionLocalProvider(LocalEntry provides entry) {
         Column(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            entry.upFromHome = false
             if (e.type == KeyEventType.KeyDown) {
                 entry.initialSports = false
                 if (e.nativeKeyEvent.repeatCount == 0) entry.pending = null
@@ -238,6 +241,10 @@ private fun CinemaHeader(tab: Tab, loading: Boolean, build: Int, select: (Tab) -
             }
             Box(Modifier.focusRequester(targets.getValue(t)).onFocusChanged {
                 active = it.isFocused
+                if (active && t == Tab.Home && tab == Tab.Home && entry.upFromHome) {
+                    entry.upFromHome = false
+                    entry.homeTop++
+                }
                 if (!active && entry.pending == t) entry.pending = null
             }.onPreviewKeyEvent { e ->
                 if (explicit && e.key == Key.DirectionDown) {

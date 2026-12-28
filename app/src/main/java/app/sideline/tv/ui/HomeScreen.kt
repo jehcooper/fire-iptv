@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.input.key.*
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -123,6 +124,14 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
     var layout by remember { mutableStateOf(HomeLayout.decode(homeStore.getString("homeRows", "").orEmpty())) }
     var editing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val entry = LocalEntry.current
+    val openingTop = remember { entry.homeTop }
+    SafeEffect(entry.homeTop) {
+        if (entry.homeTop != openingTop) {
+            androidx.compose.runtime.withFrameNanos { }
+            listState.scrollToItem(0)
+        }
+    }
     val rowTargets = remember { (Shelf.entries.map { it.name } + "customize").associateWith { androidx.compose.ui.focus.FocusRequester() } }
     var continuing by remember { mutableStateOf(false) }
     fun rowTarget(key: String) = Modifier.focusRequester(rowTargets.getValue(key))
@@ -166,7 +175,10 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
             .distinctBy { it.id }.sortedBy { if(app.sideline.tv.sports.SportsDesk.on("sync")) app.sideline.tv.sports.SportsDesk.priority(it) else 0 }.sortedBy { if (it.isLive) 0 else if (it.isFinal) 2 else 1 }.take(40)
     }
     LazyColumn(
-        modifier = Modifier.onFocusChanged { inList = it.hasFocus }.focusGroup(),
+        modifier = Modifier.onPreviewKeyEvent { e ->
+            entry.upFromHome = e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp
+            false
+        }.onFocusChanged { inList = it.hasFocus }.focusGroup(),
         state = listState,
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
