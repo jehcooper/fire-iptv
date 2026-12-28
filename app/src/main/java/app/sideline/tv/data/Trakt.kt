@@ -8,6 +8,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,16 +57,21 @@ object Trakt {
         .header("trakt-api-version", "2")
         .header("trakt-api-key", prefs.traktClientId.value.trim())
 
-    private suspend fun call(method: String, path: String, body: JsonElement? = null, auth: Boolean = true): JsonElement? = withContext(Dispatchers.IO) {
-        if (!hasApp) return@withContext null
+    private suspend fun call(method: String, path: String, body: JsonElement? = null, auth: Boolean = true, session: Long? = null): JsonElement? = withContext(Dispatchers.IO) {
+        if (!hasApp || System.currentTimeMillis() < retryAfter) return@withContext null
         if (auth) ensureFresh()
         val b = builder(API + path)
-        if (auth && prefs.traktToken.value.isNotBlank()) b.header("Authorization", "Bearer ${prefs.traktToken.value}")
+        val token = prefs.traktToken.value
+        if (session != null && (session != generation || token.isBlank())) return@withContext null
+        if (auth && token.isNotBlank()) b.header("Authorization", "Bearer $token")
         when (method) {
             "GET" -> b.get()
             else -> b.method(method, (body?.toString() ?: "{}").toRequestBody(JSON))
         }
         Net.http.newCall(b.build()).execute().use { r ->
+            if (session != null && session != generation) return@withContext null
+            if (r.code == 409 && path == "/scrobble/stop") return@withContext buildJsonObject { put("action","duplicate") }
+            if (r.code == 429) retryAfter = System.currentTimeMillis() + (r.header("Retry-After")?.toLongOrNull() ?: 60L).coerceIn(1L, 3600L) * 1000
             if (r.code == 401 && auth) { _status.value = "Trakt sign-in expired. Sign in again in Settings → Trakt."; return@withContext null }
             if (!r.isSuccessful) { _status.value = "Trakt answered ${r.code}"; return@withContext null }
             val t = r.body?.string().orEmpty()
@@ -162,6 +170,7 @@ object Trakt {
     /** Renews the sign-in a day before it runs out (Trakt sign-ins last 7 days; renewal keys are single-use). */
     private suspend fun ensureFresh() = refreshLock.withLock {
         if (prefs.traktToken.value.isBlank() || prefs.traktExpires - System.currentTimeMillis() > 24 * 3600_000L) return@withLock
+        val session = generation
         val refresh = prefs.traktRefresh.takeIf { it.isNotBlank() } ?: return@withLock
         fun body(withRedirect: Boolean) = buildJsonObject {
             put("refresh_token", refresh); put("client_id", prefs.traktClientId.value.trim()); put("grant_type", "refresh_token")
@@ -173,6 +182,7 @@ object Trakt {
             if (r.code == 200) {
                 val o = try { Net.json.parseToJsonElement(r.body).obj() } catch (e: Exception) { null } ?: continue
                 val token = o.s("access_token") ?: continue
+                if (session != generation) return@withLock
                 prefs.setTraktLogin(token, o.s("refresh_token") ?: refresh,
                     System.currentTimeMillis() + (o.s("expires_in")?.toLongOrNull() ?: 604800L) * 1000, prefs.traktUser.value)
                 prefs.traktAuthHost = h
@@ -182,7 +192,15 @@ object Trakt {
     }
 
     fun signOut() {
+        generation++
         prefs.setTraktLogin("", "", 0L, "")
+        outbox.clear()
+        playbackIds.clear()
+        movieTimes = emptyMap()
+        episodeTimes = emptyMap()
+        lastActivity = null
+        lastFull = 0L
+        _sync.value = SyncState()
         _watchedMovies.value = emptySet(); _watchedEps.value = emptyMap(); _ratings.value = emptyMap()
         _shows.value = emptyList(); _upNext.value = emptyList()
     }
@@ -227,16 +245,10 @@ object Trakt {
 
     private data class Target(val isTv: Boolean, val tmdbId: String, val season: Int = 0, val episode: Int = 0)
 
-    private suspend fun targetFor(item: app.sideline.tv.player.Play.Item.Vod): Target? {
-        if (!signedIn) return null
-        item.movie?.let { m ->
-            val id = tmdbFor("movie:${m.key}", m.name, m.year, false) ?: return null
-            return Target(false, id).takeIf { isSynced(false, id) }
-        }
-        val e = item.episodeObj ?: return null
-        val sr = repo.series.value.firstOrNull { it.accountId == e.accountId && it.seriesId == item.seriesId }
-        val id = tmdbFor("series:${e.accountId}:${item.seriesId}", sr?.name ?: item.title, sr?.year, true) ?: return null
-        return Target(true, id, e.season, e.number).takeIf { isSynced(true, id) }
+    private suspend fun targetFor(event: PlaybackEvent): Target? {
+        val tv = event.season != null
+        val id = tmdbFor(event.libraryKey, event.name, event.year, tv) ?: return null
+        return Target(tv, id, event.season ?: 0, event.number ?: 0)
     }
 
     private fun scrobbleBody(t: Target, progress: Float) = buildJsonObject {
@@ -247,22 +259,80 @@ object Trakt {
         put("progress", (progress * 100f).coerceIn(0f, 100f))
     }
 
+    data class SyncState(val running: Boolean = false, val success: Long = 0L,
+                         val pending: Int = 0, val error: String = "")
+    private val _sync = MutableStateFlow(SyncState())
+    val syncState: StateFlow<SyncState> = _sync
+    private val syncPrefs by lazy {
+        SidelineApp.ctx.getSharedPreferences(Profiles.store("trakt_outbox"), android.content.Context.MODE_PRIVATE)
+    }
+    private val outbox by lazy { PlaybackOutbox(syncPrefs) }
+    @Volatile private var generation = 0L
+    @Volatile private var retryAfter = 0L
+    @Volatile private var playing: String? = null
     private val scrobbleLock = Mutex()
+    private val dateMillis = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", java.util.Locale.US)
+        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
 
-    /**
-     * From the player: "start" when playing, "pause" when paused, "stop" when you leave (≥80% = watched).
-     * Pause/stop also save your place on Trakt, so other devices can carry on from there.
-     */
+    @Synchronized private fun report(change: (SyncState) -> SyncState) {
+        _sync.value = change(_sync.value).copy(pending = outbox.snapshot().size)
+    }
+
     fun scrobble(action: String, item: app.sideline.tv.player.Play.Item.Vod, progress: Float) {
+        val ep = item.episodeObj
+        val lib = if (ep != null) "series:${ep.accountId}:${item.seriesId}" else item.key
+        playing = if (action == "start") lib else null
+        if (!signedIn || (ep == null && item.movie == null)) return
+        val session = generation
+        val event = PlaybackEvent(item.key, lib, item.movie?.name ?: item.title, item.movie?.year,
+            ep?.season, ep?.number, progress, action == "stop", System.currentTimeMillis())
+        if (action != "start") {
+            if (progress <= 0f) return
+            outbox.enqueue(event)
+            report { it }
+        }
         scope.launch {
             scrobbleLock.withLock {
                 try {
-                    val t = targetFor(item) ?: return@withLock
-                    call("POST", "/scrobble/$action", scrobbleBody(t, progress))
-                    if (action == "stop" && progress >= 0.8f) refreshWatched(force = true)
-                } catch (_: Exception) {}
+                    if (generation != session || !signedIn || System.currentTimeMillis() < retryAfter) return@withLock
+                    if (action == "start") {
+                        if (playing != lib) return@withLock
+                        val t = targetFor(event) ?: return@withLock
+                        if (isSynced(t.isTv,t.tmdbId) && playing == lib)
+                            call("POST", "/scrobble/start", scrobbleBody(t, progress), session = session)
+                    } else if (event in outbox.snapshot()) send(event, session)
+                } catch (_: Exception) {
+                    report { it.copy(error = "Trakt unavailable. Pending progress will retry automatically.") }
+                }
             }
+            if (action == "stop") requestProgress(force = true)
         }
+    }
+
+    private fun watchedAt(t: Target) = if (t.isTv)
+        episodeTimes[t.tmdbId]?.get("${t.season}:${t.episode}") ?: 0L
+        else movieTimes[t.tmdbId] ?: 0L
+
+    private suspend fun send(event: PlaybackEvent, session: Long, remote: Map<Target, Long>? = null) {
+        val t = targetFor(event)
+        if (generation != session || event !in outbox.snapshot()) return
+        if (t == null) {
+            report { it.copy(error = "A title could not be matched. Will retry.") }
+            return
+        }
+        if (!isSynced(t.isTv, t.tmdbId) || (remote != null &&
+            maxOf(watchedAt(t), remote[t] ?: 0L) >= event.at)) {
+            outbox.acknowledge(event)
+        } else {
+            val action = if (event.finished) "stop" else "pause"
+            val result = call("POST", "/scrobble/$action", scrobbleBody(t,event.fraction), session = session)
+            if (result != null) {
+                outbox.acknowledge(event)
+                lastActivity = null
+            }
+            else if (generation == session) report { it.copy(error = status.value.ifBlank { "Progress upload pending" }) }
+        }
+        report { it }
     }
 
     // ---------------- Watched progress ----------------
@@ -285,7 +355,7 @@ object Trakt {
     @Volatile private var watchedAt = 0L
 
     private val ISO = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-    private fun time(s: String?): Long = try { if (s == null || s.length < 19) 0L else synchronized(ISO) { ISO.parse(s.take(19))?.time ?: 0L } } catch (e: Exception) { 0L }
+    private fun time(s: String?): Long = try { if (s == null || s.length < 19) 0L else if (s.length >= 23 && s[19] == '.') synchronized(dateMillis) { dateMillis.parse(s.take(23))?.time ?: 0L } else synchronized(ISO) { ISO.parse(s.take(19))?.time ?: 0L } } catch (e: Exception) { 0L }
 
     fun refreshWatched(force: Boolean = false) {
         if (!signedIn || (!force && System.currentTimeMillis() - watchedAt < 10 * 60_000)) return
@@ -293,39 +363,59 @@ object Trakt {
         scope.launch { try { loadWatched(); computeUpNext() } catch (_: Exception) {} }
     }
 
-    private suspend fun loadWatched() {
+    @Volatile private var movieHistory: List<Discover.Title> = emptyList()
+    @Volatile private var episodeTimes: Map<String, Map<String, Long>> = emptyMap()
+
+    private suspend fun loadWatched(extras: Boolean = true): Boolean {
+        val session = generation
+        var filmsReady = false
+        var showsReady = false
         call("GET", "/sync/watched/movies").arr()?.mapNotNull { it.obj() }?.let { list ->
             val times = HashMap<String, Long>()
             for (o in list) {
                 val id = o["movie"].obj()?.get("ids").obj()?.s("tmdb") ?: continue
                 times[id] = time(o.s("last_watched_at"))
             }
+            if (session != generation) return false
+            filmsReady = true
+            movieHistory = list.mapNotNull { titleOf(it["movie"].obj(),false) }
             movieTimes = times
             _watchedMovies.value = times.keys
         }
         call("GET", "/sync/watched/shows").arr()?.mapNotNull { it.obj() }?.let { list ->
             val map = HashMap<String, Set<String>>()
             val shows = ArrayList<WatchedShow>()
+            val times = HashMap<String, Map<String, Long>>()
             for (sh in list) {
                 val show = sh["show"].obj() ?: continue
                 val id = show["ids"].obj()?.s("tmdb") ?: continue
                 val eps = HashSet<String>()
+                val stamps = HashMap<String, Long>()
                 for (se in sh["seasons"].arr() ?: JsonArray(emptyList())) {
                     val so = se.obj() ?: continue
                     val n = so.s("number") ?: continue
-                    for (ep in so["episodes"].arr() ?: JsonArray(emptyList())) ep.obj()?.s("number")?.let { eps.add("$n:$it") }
+                    for (ep in so["episodes"].arr() ?: JsonArray(emptyList())) ep.obj()?.s("number")?.let {
+                        eps.add("$n:$it")
+                        stamps["$n:$it"] = time(ep.obj()?.s("last_watched_at"))
+                    }
                 }
+                times[id] = stamps
                 map[id] = eps
                 shows += WatchedShow(id, show.s("title") ?: "", show.s("year") ?: "", time(sh.s("last_watched_at")), eps)
             }
+            if (session != generation) return false
+            showsReady = true
+            episodeTimes = times
             _watchedEps.value = map
             _shows.value = shows.sortedByDescending { it.lastWatched }
         }
+        if (!extras) return filmsReady && showsReady
         hiddenShows = try {
             call("GET", "/users/hidden/progress_watched?type=show&limit=200").arr()
                 ?.mapNotNull { it.obj()?.get("show").obj()?.get("ids").obj()?.s("tmdb") }?.toSet() ?: hiddenShows
         } catch (e: Exception) { hiddenShows }
         refreshRatings()
+        return filmsReady && showsReady
     }
 
     // ---------------- Ratings ----------------
@@ -385,41 +475,87 @@ object Trakt {
     private var soonJob: Job? = null
     @Volatile private var lastFull = 0L
 
-    /** Starts the background sync: on app start, every 15 minutes while the app is open, and after watchlist edits. */
+    private val syncLock = Mutex()
+    @Volatile private var lastActivity: String? = null
+    @Volatile private var lastPoll = 0L
+
     fun start() {
         if (started) return
         started = true
         prefs.onWatchlistEdit = { syncSoon(3_000, watchlistOnly = true) }
+        _sync.value = SyncState(success = syncPrefs.getLong("success",0L), pending = outbox.snapshot().size)
         scope.launch {
-            delay(20_000)   // let the library load first
+            combine(repo.movies, repo.series, repo.loading) { films, shows, loading ->
+                Triple(System.identityHashCode(films), System.identityHashCode(shows), loading)
+            }.distinctUntilChanged().collect {
+                if (repo.movies.value.isNotEmpty() || repo.series.value.isNotEmpty()) requestProgress(true)
+            }
+        }
+        scope.launch {
             while (true) {
-                if (SidelineApp.foreground && signedIn) syncAll()
-                delay(15 * 60_000L)
+                delay(60_000L)
+                if (SidelineApp.foreground && playing == null) requestProgress()
             }
         }
     }
 
-    /** Called when the app comes to the front. */
-    fun onAppOpen() { if (signedIn && System.currentTimeMillis() - lastFull > 5 * 60_000) syncSoon(8_000) }
+    fun onAppOpen() = requestProgress()
+    fun syncNow() = requestProgress(true)
 
     fun syncSoon(delayMs: Long, watchlistOnly: Boolean = false) {
-        soonJob?.cancel()
-        soonJob = scope.launch {
-            delay(delayMs)
-            if (watchlistOnly) try { syncWatchlist() } catch (_: Exception) {} else syncAll()
+        if (!watchlistOnly) {
+            scope.launch { delay(delayMs); requestProgress(true) }
+            return
         }
+        soonJob?.cancel()
+        soonJob = scope.launch { delay(delayMs); runCatching { syncWatchlist() } }
     }
 
-    private val syncLock = Mutex()
-
-    private suspend fun syncAll() = syncLock.withLock {
-        if (!signedIn) return@withLock
-        lastFull = System.currentTimeMillis()
-        try { loadWatched(); watchedAt = System.currentTimeMillis() } catch (_: Exception) {}
-        try { syncWatchlist() } catch (_: Exception) {}
-        try { syncPlayback() } catch (_: Exception) {}
-        try { computeUpNext() } catch (_: Exception) {}
-        try { checkNewEpisodes() } catch (_: Exception) {}
+    private fun requestProgress(force: Boolean = false) {
+        if (!signedIn) return
+        val session = generation
+        scope.launch {
+            syncLock.withLock {
+                if (!signedIn || generation != session) return@withLock
+                val now = System.currentTimeMillis()
+                if (now < retryAfter) {
+                    report { it.copy(error = "Trakt is rate limiting requests. Will retry automatically.") }
+                    return@withLock
+                }
+                if (!force && now - lastPoll < 4_000) return@withLock
+                if (repo.movies.value.isEmpty() && repo.series.value.isEmpty()) {
+                    report { it.copy(error = "Waiting for your library") }
+                    return@withLock
+                }
+                lastPoll = now
+                val full = now - lastFull > 15 * 60_000L
+                report { it.copy(running = true, error = "") }
+                try {
+                    val activity = call("GET","/sync/last_activities",session = session)?.toString()
+                    if (force || full || activity == null || activity != lastActivity || outbox.snapshot().isNotEmpty()) {
+                        check(loadWatched(full))
+                        watchedAt = now
+                        check(syncPlayback(session))
+                        if (session != generation) return@withLock
+                        lastActivity = activity
+                    }
+                    if (session != generation) return@withLock
+                    check(outbox.snapshot().isEmpty())
+                    val completed = System.currentTimeMillis()
+                    syncPrefs.edit().putLong("success",completed).apply()
+                    report { it.copy(running = false, success = completed) }
+                    if (full && !repo.loading.value) {
+                        lastFull = now
+                        runCatching { syncWatchlist() }
+                        runCatching { checkNewEpisodes() }
+                    }
+                } catch (_: Exception) {
+                    if (session == generation) report {
+                        it.copy(running = false, error = it.error.ifBlank { status.value.ifBlank { "Could not sync progress. Will retry automatically." } })
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun index(): Discover.Index? {
@@ -522,10 +658,12 @@ object Trakt {
 
     /** Removes the saved place on Trakt for this title (when you remove it from Continue watching). */
     fun forgetPlayback(key: String) {
+        outbox.snapshot().filter { it.key == key }.forEach(outbox::acknowledge)
+        report { it }
         if (!signedIn) return
         scope.launch {
             try {
-                if (playbackIds.isEmpty()) syncPlaybackIdsOnly()
+                if (key !in playbackIds.keys) syncPlaybackIdsOnly()
                 playbackIds.remove(key)?.let { call("DELETE", "/sync/playback/$it") }
             } catch (_: Exception) {}
         }
@@ -555,60 +693,106 @@ object Trakt {
         return key
     }
 
-    /** Places you paused on Trakt (from any device) become "Continue watching" here when they're newer. */
-    private suspend fun syncPlayback() {
-        val index = index() ?: return
-        val items = call("GET", "/sync/playback?extended=full&limit=40")?.arr() ?: return
-        val ctx = SidelineApp.ctx
-        val resume = ctx.getSharedPreferences(Profiles.store("resume"), android.content.Context.MODE_PRIVATE)
-        val local = SidelineApp.progress.entries.value.associateBy { it.key }
-        val done = SidelineApp.progress.done.value
+    private fun playbackTarget(o: JsonObject): Target? {
+        val tv = o.s("type") == "episode"
+        val id = o[if (tv) "show" else "movie"].obj()?.get("ids").obj()?.s("tmdb") ?: return null
+        val ep = o["episode"].obj()
+        return if (tv) Target(true,id,ep?.i("season") ?: return null,ep.i("number") ?: return null)
+            else Target(false,id)
+    }
+
+    private suspend fun syncPlayback(session: Long): Boolean {
+        val index = index() ?: return false
+        val items = call("GET", "/sync/playback?extended=full&limit=100",session = session)?.arr() ?: return false
+        val remote = HashMap<Target,Long>()
+        val local = SidelineApp.progress.entries.value
+        val byKey = local.associateBy { it.key }
+        val incoming = ArrayList<ProgressEntry>()
+        val completed = HashMap<String,Long>()
+        val known = prefs.tmdbIds.value
         val cutoff = System.currentTimeMillis() - 60L * 24 * 3600_000
-        for (it in items) {
-            val o = it.obj() ?: continue
-            try { idOfPlayback(o, index) } catch (_: Exception) {}
-            val pct = o.s("progress")?.toDoubleOrNull() ?: continue
-            if (pct < 1 || pct > 95) continue
-            val paused = time(o.s("paused_at")).takeIf { t -> t > cutoff } ?: continue
-            when (o.s("type")) {
-                "movie" -> {
-                    val mo = o["movie"].obj() ?: continue
-                    val t = titleOf(mo, false) ?: continue
-                    if (t.tmdbId in _watchedMovies.value && pct < 5) continue
-                    val m = index.movie(t) ?: continue
-                    val key = "movie:${m.key}"
-                    if (key in done) continue
-                    val cur = local[key]
-                    if (cur != null && cur.updated >= paused - 60_000) continue
-                    val dur = (mo.i("runtime") ?: 0) * 60_000L
-                    val durMs = if (dur > 0) dur else cur?.duration ?: continue
-                    val pos = (durMs * pct / 100).toLong()
-                    resume.edit().putLong(key, pos).apply()
-                    SidelineApp.progress.merge(ProgressEntry(key = key, kind = "movie", accountId = m.accountId, title = t.title,
-                        image = m.poster, position = pos, duration = durMs, updated = paused, streamId = m.streamId, ext = m.ext))
-                }
-                "episode" -> {
-                    val sh = o["show"].obj() ?: continue
-                    val ep = o["episode"].obj() ?: continue
-                    val t = titleOf(sh, true) ?: continue
-                    val se = ep.i("season") ?: continue; val n = ep.i("number") ?: continue
-                    if ("$se:$n" in (_watchedEps.value[t.tmdbId] ?: emptySet())) continue
-                    val sr = index.series(t) ?: continue
-                    val e = episodesOf(sr, 6 * 3600_000L).firstOrNull { x -> x.season == se && x.number == n } ?: continue
-                    val key = "ep:${e.accountId}:${e.id}"
-                    if (key in done) continue
-                    val cur = SidelineApp.progress.entries.value.firstOrNull { x -> x.kind == "episode" && x.accountId == sr.accountId && x.seriesId == sr.seriesId }
-                    if (cur != null && cur.updated >= paused - 60_000) continue
-                    val dur = ((ep.i("runtime") ?: sh.i("runtime") ?: 0) * 60_000L).takeIf { d -> d > 0 }
-                        ?: local[key]?.duration?.takeIf { d -> d > 0 } ?: continue
-                    val pos = (dur * pct / 100).toLong()
-                    resume.edit().putLong(key, pos).apply()
-                    SidelineApp.progress.merge(ProgressEntry(key = key, kind = "episode", accountId = e.accountId, title = sr.name,
-                        subtitle = "S${e.season} E${e.number} · ${e.title}", image = sr.cover ?: e.image, position = pos, duration = dur,
-                        updated = paused, ext = e.ext, seriesId = sr.seriesId, episodeId = e.id, season = e.season, episode = e.number, plot = e.plot))
-                }
+        val movieIds = HashMap<String,String>()
+        for (t in movieHistory) {
+            val m = index.movie(t) ?: continue
+            movieIds["movie:${m.key}"] = t.tmdbId
+        }
+        val shows = _shows.value
+        val seriesIds = HashMap<String,String>()
+        for (show in shows) {
+            val sr = index.series(Discover.Title(show.tmdb,true,show.title,show.year,"",null,null,null)) ?: continue
+            seriesIds["series:${sr.accountId}:${sr.seriesId}"] = show.tmdb
+        }
+        for (row in local) {
+            val tv = row.kind == "episode"
+            val id = known[row.groupKey] ?: (if (tv) seriesIds else movieIds)[row.groupKey] ?: continue
+            if (!isSynced(tv,id)) continue
+            val stamp = watchedAt(Target(tv,id,row.season,row.episode))
+            if (stamp > 0) completed[row.key] = stamp
+        }
+        for (item in items) {
+            val o = item.obj() ?: continue
+            val target = playbackTarget(o) ?: continue
+            val paused = time(o.s("paused_at"))
+            remote[target] = maxOf(remote[target] ?: 0L,paused)
+            if (paused < cutoff || paused <= watchedAt(target) || !isSynced(target.isTv,target.tmdbId)) continue
+            val pct = o.s("progress")?.toDoubleOrNull()?.takeIf { it >= 1 && it < 100 } ?: continue
+            val data = o[if (target.isTv) "show" else "movie"].obj() ?: continue
+            val title = titleOf(data,target.isTv) ?: continue
+            val base = if (target.isTv) {
+                val sr = index.series(title) ?: continue
+                val group = "series:${sr.accountId}:${sr.seriesId}"
+                if (known[group]?.let { it != target.tmdbId } == true) continue
+                val latest = episodeTimes[target.tmdbId]?.values?.maxOrNull() ?: 0L
+                if (paused <= latest) continue
+                val e = episodesOf(sr, 6 * 3600_000L).firstOrNull {
+                    it.season == target.season && it.number == target.episode
+                } ?: continue
+                queuedEpisode(sr,e,paused)
+            } else {
+                val m = index.movie(title) ?: continue
+                val key = "movie:${m.key}"
+                if (known[key]?.let { it != target.tmdbId } == true) continue
+                ProgressEntry(key,"movie",m.accountId,m.name,image=m.poster,position=0,duration=0,
+                    updated=paused,streamId=m.streamId,ext=m.ext)
+            }
+            o.s("id")?.let { playbackIds[base.key] = it }
+            prefs.rememberTmdbId(base.groupKey,target.tmdbId)
+            val runtime = o["episode"].obj()?.i("runtime") ?: data.i("runtime")
+            val duration = byKey[base.key]?.duration?.takeIf { it > 0 }
+                ?: runtime?.takeIf { it > 0 }?.times(60_000L) ?: continue
+            incoming += base.copy(position=(duration * pct / 100).toLong(),duration=duration)
+        }
+
+        // Don't keep the network lock while resolving provider episode metadata.
+        scrobbleLock.withLock {
+            for (event in outbox.snapshot().take(10)) {
+                if (session != generation || System.currentTimeMillis() < retryAfter) break
+                if (event.libraryKey != playing) send(event,session,remote)
             }
         }
+        fun applySnapshot() {
+            if (!signedIn || session != generation) return
+            val guarded = outbox.snapshot().map { it.libraryKey }.toSet() + listOfNotNull(playing)
+            SidelineApp.progress.reconcile(incoming,completed,guarded)
+        }
+        applySnapshot()
+        // Bring the next available episode into the same store used by Home, Series and title details.
+        for ((show,sr) in following(index,25)) {
+            if (session != generation) return false
+            val group = "series:${sr.accountId}:${sr.seriesId}"
+            if (known[group]?.let { it != show.tmdb } == true || show.lastWatched <= 0L) continue
+            if (incoming.any { it.groupKey == group && it.updated > show.lastWatched }) continue
+            val eps = episodesOf(sr,6 * 3600_000L)
+            val last = episodeTimes[show.tmdb]?.maxByOrNull { it.value }?.takeIf { it.value > 0L }?.key
+            val latest = last ?: eps.lastOrNull { "${it.season}:${it.number}" in show.eps }
+                ?.let { "${it.season}:${it.number}" } ?: continue
+            val next = nextAfterWatch(eps, latest.substringBefore(':').toIntOrNull() ?: continue,
+                latest.substringAfter(':').toIntOrNull() ?: continue,show.eps) ?: continue
+            incoming += queuedEpisode(sr,next,show.lastWatched)
+        }
+        applySnapshot()
+        if (session == generation) computeUpNext()
+        return session == generation
     }
 
     // ---------------- Your provider's episodes (cached) ----------------
@@ -628,7 +812,7 @@ object Trakt {
     private suspend fun following(index: Discover.Index, max: Int): List<Pair<WatchedShow, Series>> {
         val since = System.currentTimeMillis() - 365L * 24 * 3600_000
         return _shows.value.asSequence()
-            .filter { it.tmdb !in hiddenShows && it.lastWatched > since }
+            .filter { it.tmdb !in hiddenShows && it.lastWatched > since && isSynced(true,it.tmdb) }
             .mapNotNull { s -> index.series(Discover.Title(s.tmdb, true, s.title, s.year, "", null, null, null))?.let { s to it } }
             .take(max).toList()
     }
@@ -647,9 +831,13 @@ object Trakt {
         if (!signedIn) return
         val index = index() ?: return
         val out = ArrayList<UpNext>()
-        val inProgress = SidelineApp.progress.entries.value.filter { it.kind == "episode" }.map { "${it.accountId}:${it.seriesId}" }.toSet()
+        val current = SidelineApp.progress.entries.value.associateBy { it.groupKey }
         for ((show, sr) in following(index, 25)) {
-            if ("${sr.accountId}:${sr.seriesId}" in inProgress) continue   // already in Continue watching
+            val pending = current["series:${sr.accountId}:${sr.seriesId}"]
+            if (pending != null) {
+                if (pending.queued) out += UpNext(sr,pending.toEpisode(),show.tmdb,show.lastWatched)
+                continue
+            }
             val eps = episodesOf(sr, 6 * 3600_000L)
             val last = eps.indexOfLast { "${it.season}:${it.number}" in show.eps }
             if (last < 0) continue

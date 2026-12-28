@@ -268,7 +268,10 @@ class PlayerActivity : ComponentActivity() {
                 try {
                     paused = !playWhenReady
                     updateAwake()
-                    if (!live && player.playbackState == Player.STATE_READY) traktScrobble(if (playWhenReady) "start" else "pause")
+                    if (!live && foreground && player.playbackState == Player.STATE_READY) {
+                        if (!playWhenReady) saveResume()
+                        traktScrobble(if (playWhenReady) "start" else "pause")
+                    }
                 } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "player event: onPlayWhenReadyChanged") }
             }
             override fun onTracksChanged(tracks: Tracks) {
@@ -609,7 +612,7 @@ class PlayerActivity : ComponentActivity() {
                 GameMatcher.prefetch(listOf(g), repo)
                 return@launch
             }
-            if (!live) saveResume()
+            if (!live) leaveVod()
             vodKey = null
             details = null
             queue = matches.map { it.channel }
@@ -825,7 +828,7 @@ class PlayerActivity : ComponentActivity() {
     private var finalised = false
     private fun completeVod() {
         if (finalised) return
-        saveResume()
+        saveResume(completed = true)
         traktScrobble("stop")
         finalised = true
     }
@@ -899,7 +902,7 @@ class PlayerActivity : ComponentActivity() {
                     reminder = null
                     val c = repo.channel(r.channelKey)
                     if (c == null) flash("That channel isn't in your list any more") else {
-                        if (!live) saveResume()
+                        if (!live) leaveVod()
                         vodKey = null; details = null; vodItem = null
                         queue = listOf(c)
                         tune(c)
@@ -1071,12 +1074,27 @@ class PlayerActivity : ComponentActivity() {
         super.onPause()
         wakeLock?.let { if (it.isHeld) it.release() }
         if (!::player.isInitialized) return
-        saveResume()
-        traktScrobble(if (traktFraction() >= 0.8f) "stop" else "pause")
+        leaveVod()
         player.pause()
     }
 
     // ---------- Trakt (only for titles you chose to sync) ----------
+    private fun leaveVod() {
+        if (live || finalised || vodItem == null) return
+        val item = vodItem ?: return
+        val ep = item.episodeObj
+        val lib = if (ep == null) item.key else "series:${ep.accountId}:${item.seriesId}"
+        val traktId = SidelineApp.prefs.tmdbIds.value[lib]
+        val synced = app.sideline.tv.data.Trakt.signedIn && (traktId?.let {
+            app.sideline.tv.data.Trakt.isSynced(ep != null,it)
+        } ?: SidelineApp.prefs.traktSyncAll.value)
+        val finished = app.sideline.tv.data.episodeComplete(player.currentPosition,player.duration) ||
+            (synced && traktFraction() >= .8f)
+        saveResume(completed = finished)
+        traktScrobble(if (finished) "stop" else "pause")
+    }
+
+    private var checkpointAt = 0L
     private var traktStarted = false
     private fun traktFraction(): Float {
         val d = player.duration
@@ -1087,16 +1105,17 @@ class PlayerActivity : ComponentActivity() {
         val v = vodItem ?: return
         if (live) return
         if (action == "start") traktStarted = true else if (!traktStarted) return
-        app.sideline.tv.data.Trakt.scrobble(action, v, traktFraction())
+        val fraction = if (action == "stop") 1f else traktFraction()
+        app.sideline.tv.data.Trakt.scrobble(action, v, fraction)
     }
 
-    private fun saveResume() {
+    private fun saveResume(completed: Boolean = false) {
         if (finalised) return
         vodKey?.let { k ->
-            val pos = player.currentPosition
             val dur = player.duration
-            val nearEnd = if (vodItem?.episodeObj != null) app.sideline.tv.data.episodeComplete(pos, dur)
-                else dur > 0 && pos > dur - 5 * 60_000
+            if (dur <= 0L || !traktStarted) return
+            val pos = if (completed) dur else player.currentPosition
+            val nearEnd = app.sideline.tv.data.episodeComplete(pos, dur)
             getSharedPreferences(app.sideline.tv.data.Profiles.store("resume"), MODE_PRIVATE).edit().putLong(k, if (nearEnd) 0L else pos).apply()
             // "Continue watching" list.
             val v = vodItem
@@ -1172,7 +1191,14 @@ class PlayerActivity : ComponentActivity() {
                 position = player.currentPosition
                 duration = player.duration.coerceAtLeast(0)
                 behindMs = if (ts != null) (System.currentTimeMillis() - liveNowPos()).coerceAtLeast(0) else 0L
-                if (!live) checkSegments()
+                if (!live) {
+                    checkSegments()
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (vodItem != null && player.isPlaying && position >= 60_000L && now - checkpointAt >= 30_000L) {
+                        checkpointAt = now
+                        saveResume()
+                    }
+                }
                 delay(500)
             }
         }

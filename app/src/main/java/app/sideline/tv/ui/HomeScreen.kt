@@ -43,6 +43,7 @@ import app.sideline.tv.sports.Game
 
 @Composable
 fun HomeScreen(goTo: (Tab) -> Unit) {
+    SafeEffect(Unit) { app.sideline.tv.data.Trakt.onAppOpen() }
     val ctx = LocalContext.current
     val prefs = SidelineApp.prefs
     val repo = SidelineApp.repo

@@ -363,6 +363,17 @@ fun SettingsScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
                     Chip(if (syncAll) "Sync: every title" else "Sync: only titles I choose", syncAll, onClick = { prefs.setTraktSyncAll(!syncAll) })
                 }
+                if (token.isNotBlank()) {
+                    val sync by app.sideline.tv.data.Trakt.syncState.collectAsState()
+                    val last = if (sync.success == 0L) "Waiting for first sync" else
+                        "Last sync " + java.text.SimpleDateFormat("MMM d, h:mm:ss a", java.util.Locale.getDefault())
+                            .format(java.util.Date(sync.success))
+                    Text("Automatic progress sync on  ·  $last  ·  ${sync.pending} pending",color=C.Muted,fontSize=14.sp)
+                    if (sync.error.isNotBlank()) Text(sync.error, color=C.Gold, fontSize=14.sp)
+                    Chip(if (sync.running) "Syncing…" else "Sync Now", false, onClick = {
+                        if (!sync.running) app.sideline.tv.data.Trakt.syncNow()
+                    })
+                }
                 Text(if (syncAll) "Every movie and series syncs. To leave one out: ≡ on it → \"Trakt: leave this title out\"."
                     else "Only titles you switch on sync (≡ on a title → \"Trakt: sync this title\").",
                     color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))

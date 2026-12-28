@@ -72,6 +72,7 @@ internal fun progressAfter(list: List<ProgressEntry>, e: ProgressEntry, next: Pr
 /** "Continue watching": newest first; one entry per movie and one per series (its latest episode). */
 class WatchProgress(context: Context) {
     private val sp = context.getSharedPreferences(Profiles.store("progress"), Context.MODE_PRIVATE)
+    private val resume = context.getSharedPreferences(Profiles.store("resume"), Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val ser = ListSerializer(ProgressEntry.serializer())
 
@@ -87,29 +88,55 @@ class WatchProgress(context: Context) {
         sp.edit().putString("list", json.encodeToString(ser, list)).apply()
     }
 
-    fun update(e: ProgressEntry, next: ProgressEntry? = null) {
-        val finished = if (e.kind == "episode") episodeComplete(e.position, e.duration)
-            else e.duration > 0 && e.position > e.duration - 300_000L
-        if (finished) markDone(e.key)
+    // Re-read local state under the same lock as the player before committing a network snapshot.
+    @Synchronized fun reconcile(incoming: List<ProgressEntry>, completed: Map<String, Long>, guarded: Set<String>) {
+        val old = _entries.value
+        val blocked = dismissed().toMutableMap()
+        for (entry in incoming) {
+            val key = entry.key
+            blocked[key] = maxOf(blocked[key] ?: 0L, sp.getLong("finished:$key",0L))
+        }
+        val rows = reconcileProgress(old, incoming, completed, blocked, guarded)
+        val edit = resume.edit()
+        val finished = old.filter { it.groupKey !in guarded && (completed[it.key] ?: -1L) >= it.updated }
+        for (item in finished) edit.remove(item.key)
+        for (item in rows) if (item !in old) edit.putLong(item.key, item.position)
+        edit.apply()
+        val done = ((_done.value + finished.map { it.key }) - rows.filterNot { it.queued }.map { it.key }).takeLastSet()
+        if (done != _done.value) {
+            _done.value = done
+            sp.edit().putStringSet("done", done).apply()
+        }
+        if (old != rows) save(rows)
+    }
+
+    private fun Set<String>.takeLastSet() = if (size > 3000) drop(size - 3000).toSet() else this
+
+    @Synchronized fun update(e: ProgressEntry, next: ProgressEntry? = null) {
+        val finished = episodeComplete(e.position, e.duration)
+        if (finished) {
+            sp.edit().putLong("finished:${e.key}",e.updated).apply()
+            markDone(e.key)
+        } else if (e.position >= 60_000 && e.key in _done.value) setDone(e.key, false)
         val result = progressAfter(_entries.value, e, next, finished)
         if (result != _entries.value) save(result)
     }
 
     // Restore an already-started series on first visit after upgrading, respecting dismissals.
-    fun restoreNext(series: Series, episode: Episode) {
+    @Synchronized fun restoreNext(series: Series, episode: Episode) {
         val entry = queuedEpisode(series, episode, 0L)
         if (_entries.value.any { it.kind == "episode" && it.accountId == series.accountId && it.seriesId == series.seriesId }) return
         merge(entry)
     }
 
-    fun remove(key: String) = save(_entries.value.filter { it.key != key })
+    @Synchronized fun remove(key: String) = save(_entries.value.filter { it.key != key })
 
     /** Titles you removed from Continue watching (key → when): a sync can't bring back an older place for them. */
     private fun dismissed(): Map<String, Long> =
         sp.getStringSet("dismissed", emptySet())!!.mapNotNull { v -> v.substringBeforeLast('|').let { k -> v.substringAfterLast('|').toLongOrNull()?.let { k to it } } }.toMap()
 
     /** You removed it by hand: gone here, on Trakt, and not restored by later syncs. */
-    fun dismiss(key: String) {
+    @Synchronized fun dismiss(key: String) {
         val e = _entries.value.firstOrNull { it.key == key }
         remove(key)
         val keys = listOfNotNull(key, e?.takeIf { it.kind == "episode" }?.let { "series:${it.accountId}:${it.seriesId}" })
@@ -121,7 +148,7 @@ class WatchProgress(context: Context) {
     }
 
     /** Adds a place saved on another device (via Trakt), kept in date order; replaces older ones for the same title. */
-    fun merge(e: ProgressEntry) {
+    @Synchronized fun merge(e: ProgressEntry) {
         val d = dismissed()
         val t = maxOf(d[e.key] ?: 0L, if (e.kind == "episode") d["series:${e.accountId}:${e.seriesId}"] ?: 0L else 0L)
         if (t > 0 && e.updated <= t) return
@@ -133,7 +160,7 @@ class WatchProgress(context: Context) {
     /** Keys of movies/episodes you watched to the end (for ✓ marks). */
     val done: StateFlow<Set<String>> = _done
     /** Mark watched (also leaves Continue watching) or unwatched, by hand. */
-    fun setDone(key: String, done: Boolean) {
+    @Synchronized fun setDone(key: String, done: Boolean) {
         if (done) { markDone(key); remove(key) }
         else if (key in _done.value) {
             val d = _done.value - key

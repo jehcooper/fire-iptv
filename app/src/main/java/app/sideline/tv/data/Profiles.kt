@@ -91,7 +91,7 @@ object Profiles {
         if (id == MAIN || _all.value.size <= 1) return
         save(_all.value.filter { it.id != id })
         photoFile(id).delete()
-        for (base in listOf("sideline", "progress", "resume", "trakt_new_episodes", "sports27", "viewing", "reminders")) {
+        for (base in listOf("sideline", "progress", "resume", "trakt_new_episodes", "trakt_outbox", "sports27", "viewing", "reminders")) {
             ctx.getSharedPreferences(store(base, id), Context.MODE_PRIVATE).edit().clear().apply()
         }
         if (currentId == id) sp.edit().putString("current", MAIN).commit()

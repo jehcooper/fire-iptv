@@ -220,7 +220,9 @@ private fun TitlePage(page: Page.Title) {
         it.kind == "episode" && it.accountId == sr.accountId && it.seriesId == sr.seriesId
     } }
     val target = remember(providerEps, pending, done, traktWatched, tmdbId) {
-        app.sideline.tv.data.episodeTarget(providerEps.orEmpty(), pending, ::epWatched)
+        val episodes = providerEps.orEmpty()
+        pending?.takeUnless { it.queued }?.let { p -> episodes.firstOrNull { it.id == p.episodeId } }
+            ?: app.sideline.tv.data.episodeTarget(episodes, pending, ::epWatched)
     }
     SafeEffect(libSeries, target, pending) {
         if (libSeries != null && target != null && pending == null && providerEps.orEmpty().any(::epWatched))
@@ -372,7 +374,8 @@ private fun TitlePage(page: Page.Title) {
                                 .focusGroup(),
                         ) {
                             if (libMovie != null) {
-                                val resumeAt = Play.resumePosition(ctx, Play.movieKey(libMovie))
+                                val resumeAt = progress.firstOrNull { it.key == Play.movieKey(libMovie) }?.position
+                                    ?: Play.resumePosition(ctx, Play.movieKey(libMovie))
                                 if (resumeAt > 60_000) {
                                     DetailAction("▶  Resume ${fmtTime(resumeAt)}", true, onClick = { Play.movie(ctx, libMovie) }, modifier = fm("play"))
                                     if(extras) DetailAction("⟲  Start over", false, onClick = { Play.movie(ctx, libMovie, fromStart = true) })
@@ -380,7 +383,7 @@ private fun TitlePage(page: Page.Title) {
                             }
                             if (libSeries != null && nextEp != null) {
                                 val e = nextEp
-                                val resumeAt = Play.resumePosition(ctx, Play.episodeKey(e))
+                                val resumeAt = pending?.takeIf { it.episodeId == e.id }?.position ?: Play.resumePosition(ctx, Play.episodeKey(e))
                                 DetailAction((if (resumeAt > 60_000) "▶  Resume" else "▶  Play") + " S${e.season} E${e.number}", true,
                                     onClick = { Play.episode(ctx, e, libSeries.name, libSeries.seriesId, libSeries.cover) }, modifier = fm("play"))
                             }
