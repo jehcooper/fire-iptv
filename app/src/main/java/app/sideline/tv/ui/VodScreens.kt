@@ -55,6 +55,7 @@ import app.sideline.tv.data.Episode
 import app.sideline.tv.data.Movie
 import app.sideline.tv.data.MovieInfo
 import app.sideline.tv.data.ProgressEntry
+import app.sideline.tv.data.libraryKey
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -302,12 +303,9 @@ fun ProgressCard(p: ProgressEntry, onClick: () -> Unit, modifier: Modifier = Mod
                 modifier=Modifier.align(Alignment.Center).padding(14.dp))
             else AsyncImage(model=image, contentDescription=null,contentScale=ContentScale.Crop,
                 modifier=Modifier.fillMaxSize(),onError={unavailable=true})
-            val repo = SidelineApp.repo
-            val films by repo.movies.collectAsState()
-            val shows by repo.series.collectAsState()
-            val movie = remember(p.key, films) { if (p.kind == "movie") films.firstOrNull { Play.movieKey(it) == p.key } else null }
-            val series = remember(p.key, shows) { if (p.kind == "episode") shows.firstOrNull { it.accountId == p.accountId && it.seriesId == p.seriesId } else null }
-            libraryScore(movie, series, art?.score)?.let {
+            val titles by SidelineApp.repo.progressTitles.collectAsState()
+            val key = p.libraryKey()
+            libraryScore(titles.movies[key], titles.series[key], art?.score)?.let {
                 Text("★ %.1f".format(it), color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(start = 6.dp, end = 6.dp, bottom = 10.dp)
                         .background(Color(0xCC0B0D10), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))

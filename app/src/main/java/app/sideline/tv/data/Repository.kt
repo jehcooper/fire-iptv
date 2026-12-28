@@ -11,6 +11,11 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
 
@@ -45,6 +50,16 @@ class Repository(private val prefs: Prefs) {
     val movies = MutableStateFlow<List<Movie>>(emptyList())
     val seriesCategories = MutableStateFlow<List<Category>>(emptyList())
     val series = MutableStateFlow<List<Series>>(emptyList())
+
+    // Only retain titles referenced by Continue Watching, including queued episodes.
+    internal val progressTitles by lazy {
+        val keys = app.sideline.tv.SidelineApp.progress.entries.map { entries ->
+            entries.mapTo(mutableSetOf()) { it.libraryKey() }
+        }.distinctUntilChanged()
+        combine(movies, series, keys) { films, shows, wanted ->
+            progressIndex(films, shows, wanted)
+        }.stateIn(scope, SharingStarted.WhileSubscribed(5000), ProgressIndex())
+    }
 
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading
