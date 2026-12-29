@@ -378,7 +378,7 @@ fun MoviesScreen() {
     val cats by repo.vodCategories.collectAsState()
     val movies by repo.movies.collectAsState()
     var open by remember { mutableStateOf<Movie?>(null) }
-    val progress by SidelineApp.progress.entries.collectAsState()
+    val progress by SidelineApp.progress.shelf.collectAsState()
     val cont = remember(progress) { progress.filter { it.kind == "movie" } }
     VodBrowser(
         "vod", "No movies yet", cats, movies,
@@ -472,7 +472,7 @@ fun SeriesScreen() {
     val cats by repo.seriesCategories.collectAsState()
     val series by repo.series.collectAsState()
     var open by remember { mutableStateOf<Series?>(null) }
-    val progress by SidelineApp.progress.entries.collectAsState()
+    val progress by SidelineApp.progress.shelf.collectAsState()
     val cont = remember(progress) { progress.filter { it.kind == "episode" } }
     VodBrowser(
         "series", "No series yet", cats, series,

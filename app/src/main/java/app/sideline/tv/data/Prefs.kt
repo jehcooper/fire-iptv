@@ -151,7 +151,7 @@ class Prefs(context: Context) {
         _watchlist.value = l.distinct()
         sp.edit().putString("watchlist", _watchlist.value.joinToString(",")).apply()
     }
-    fun toggleWatchlist(key: String) {
+    @Synchronized fun toggleWatchlist(key: String) {
         val l = if (key in _watchlist.value) _watchlist.value - key else listOf(key) + _watchlist.value
         _watchlist.value = l
         sp.edit().putString("watchlist", l.joinToString(",")).apply()

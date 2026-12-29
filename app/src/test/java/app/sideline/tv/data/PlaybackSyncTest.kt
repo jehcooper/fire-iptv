@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackSyncTest {
+    @Test fun twoDevicesConvergeDespiteStaleLocalRows() {
+        val phone = listOf(queued(5,200),film)
+        assertEquals(phone,traktShelf(listOf(queued(8,300)),phone,emptySet()))
+        assertEquals(phone,traktShelf(emptyList(),phone.reversed(),emptySet()))
+        assertEquals(listOf(queued(8,300)),traktShelf(listOf(queued(8,300),film),emptyList(),setOf(queued(8,300).groupKey)))
+    }
+
+    @Test fun retryAfterSupportsBothHeaderForms() {
+        assertEquals(254000L,retryDelayMs("254",0L))
+        assertEquals(60000L,retryDelayMs(null,0L))
+        assertEquals(90000L,retryDelayMs("Thu, 01 Jan 1970 00:01:30 GMT",0L))
+    }
+
     private val film = ProgressEntry("movie:a:1","movie","a","Movie",position=120000,duration=7200000,updated=100)
     private val show = Series("a",2,"Show",null,"",null,null)
     private fun episode(n: Int) = Episode("a","$n","Episode $n",2,n,"mp4",null,null)

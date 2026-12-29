@@ -39,6 +39,22 @@ internal class PlaybackOutbox(private val sp: SharedPreferences) {
 internal val ProgressEntry.groupKey get() =
     if (kind == "episode") "series:$accountId:$seriesId" else key
 
+// A successful Trakt snapshot controls the shelf. Retain active and unsent playback
+// until acknowledged, even if the account has no corresponding remote pause yet.
+internal fun traktShelf(local: List<ProgressEntry>, remote: List<ProgressEntry>, protected: Set<String>) =
+    (local.filter { it.groupKey in protected } + remote.filterNot { it.groupKey in protected })
+        .sortedWith(compareByDescending<ProgressEntry> { it.updated }.thenBy { it.title })
+        .distinctBy { it.groupKey }.take(40)
+
+internal fun retryDelayMs(value: String?, now: Long): Long {
+    val seconds = value?.trim()?.toLongOrNull()
+    if (seconds != null) return seconds.coerceIn(1L, Long.MAX_VALUE / 2000) * 1000L
+    val date = value?.let { runCatching {
+        java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz",java.util.Locale.US).parse(it)?.time
+    }.getOrNull() }
+    return date?.let { (it - now).coerceAtLeast(1000L) } ?: 60_000L
+}
+
 internal fun newerPlayback(paused: Long, completed: Long, local: Long, dismissed: Long) =
     paused > maxOf(completed, local, dismissed)
 

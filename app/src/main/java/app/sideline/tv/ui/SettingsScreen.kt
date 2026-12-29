@@ -368,7 +368,11 @@ fun SettingsScreen() {
                     val last = if (sync.success == 0L) "Waiting for first sync" else
                         "Last sync " + java.text.SimpleDateFormat("MMM d, h:mm:ss a", java.util.Locale.getDefault())
                             .format(java.util.Date(sync.success))
-                    Text("Automatic progress sync on  ·  $last  ·  ${sync.pending} pending",color=C.Muted,fontSize=14.sp)
+                    val watchlist by prefs.watchlist.collectAsState()
+                    val baseline = prefs.wlLastLocal
+                    val edits = (watchlist.toSet() - baseline).size + (baseline - watchlist.toSet()).size
+                    Text("$last  ·  ${sync.pending} playback updates pending  ·  $edits My List edits pending",color=C.Muted,fontSize=14.sp)
+                    if (sync.missing > 0) Text("${sync.missing} next episodes unavailable in your library",color=C.Muted,fontSize=14.sp)
                     if (sync.error.isNotBlank()) Text(sync.error, color=C.Gold, fontSize=14.sp)
                     Chip(if (sync.running) "Syncing…" else "Sync Now", false, onClick = {
                         if (!sync.running) app.sideline.tv.data.Trakt.syncNow()

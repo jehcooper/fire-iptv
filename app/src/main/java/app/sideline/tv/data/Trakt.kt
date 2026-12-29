@@ -57,6 +57,45 @@ object Trakt {
         .header("trakt-api-version", "2")
         .header("trakt-api-key", prefs.traktClientId.value.trim())
 
+    private val transport = Mutex()
+    private var nextRead = 0L
+    private var nextWrite = 0L
+    private var retryJob: Job? = null
+    private fun retryMessage() = "Trakt is limiting requests. Retry after " +
+        java.text.SimpleDateFormat("h:mm:ss a", java.util.Locale.getDefault()).format(java.util.Date(retryAfter))
+
+    private fun backoff(header: String?) {
+        val now = System.currentTimeMillis()
+        retryAfter = maxOf(retryAfter, now + retryDelayMs(header,now) + kotlin.random.Random.nextLong(500,3000))
+        syncPrefs.edit().putLong("cooldown",retryAfter).apply()
+        _status.value = retryMessage()
+        report { it.copy(error = retryMessage()) }
+        retryJob?.cancel()
+        retryJob = scope.launch {
+            delay((retryAfter - System.currentTimeMillis()).coerceAtLeast(1L))
+            if (signedIn) requestProgress(true)
+        }
+    }
+
+    // Serialize network dispatch, including device authentication. Never hold the
+    // transport lock while refreshing a token or looking up provider metadata.
+    private suspend fun execute(request: Request, session: Long?): Resp = transport.withLock {
+        val write = request.method != "GET"
+        delay((maxOf(nextRead, if (write) nextWrite else 0L) - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+        if (session != null && session != generation) return@withLock Resp(0,"")
+        if (System.currentTimeMillis() < retryAfter) {
+            _status.value = retryMessage()
+            return@withLock Resp(429,"")
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        nextRead = now + 300L
+        if (write) nextWrite = now + 1200L
+        Net.http.newCall(request).execute().use {
+            if (it.code == 429) backoff(it.header("Retry-After"))
+            Resp(it.code, it.body?.string().orEmpty())
+        }
+    }
+
     private suspend fun call(method: String, path: String, body: JsonElement? = null, auth: Boolean = true, session: Long? = null): JsonElement? = withContext(Dispatchers.IO) {
         if (!hasApp || System.currentTimeMillis() < retryAfter) return@withContext null
         if (auth) ensureFresh()
@@ -68,13 +107,13 @@ object Trakt {
             "GET" -> b.get()
             else -> b.method(method, (body?.toString() ?: "{}").toRequestBody(JSON))
         }
-        Net.http.newCall(b.build()).execute().use { r ->
+        execute(b.build(),session).let { r ->
             if (session != null && session != generation) return@withContext null
             if (r.code == 409 && path == "/scrobble/stop") return@withContext buildJsonObject { put("action","duplicate") }
-            if (r.code == 429) retryAfter = System.currentTimeMillis() + (r.header("Retry-After")?.toLongOrNull() ?: 60L).coerceIn(1L, 3600L) * 1000
+            if (r.code == 429) return@withContext null
             if (r.code == 401 && auth) { _status.value = "Trakt sign-in expired. Sign in again in Settings → Trakt."; return@withContext null }
-            if (!r.isSuccessful) { _status.value = "Trakt answered ${r.code}"; return@withContext null }
-            val t = r.body?.string().orEmpty()
+            if (r.code !in 200..299) { _status.value = "Trakt answered ${r.code}"; return@withContext null }
+            val t = r.body
             if (t.isBlank()) null else Net.json.parseToJsonElement(t)
         }
     }
@@ -85,11 +124,9 @@ object Trakt {
 
     private class Resp(val code: Int, val body: String)
 
-    private fun post(host: String, path: String, body: JsonObject): Resp =
-        Net.http.newCall(builder(host + path).post(body.toString().toRequestBody(JSON)).build()).execute()
-            .use { Resp(it.code, it.body?.string().orEmpty()) }
+    private suspend fun post(host: String, path: String, body: JsonObject): Resp =
+        execute(builder(host + path).post(body.toString().toRequestBody(JSON)).build(), generation)
 
-    /** Hosts to try for sign-in calls: the one that worked last, then the other. */
     private fun hosts() = listOf(prefs.traktAuthHost) + AUTH_HOSTS.filter { it != prefs.traktAuthHost }
 
     suspend fun startSignIn(): DeviceCode? = withContext(Dispatchers.IO) {
@@ -106,6 +143,7 @@ object Trakt {
                 return@withContext DeviceCode(dc, o.s("user_code") ?: "", o.s("verification_url") ?: "https://trakt.tv/activate",
                     o.i("interval") ?: 5, o.i("expires_in") ?: 600, h)
             }
+            if (r.code == 429) return@withContext null
             problem = when (r.code) {
                 401, 403 -> "Trakt didn't accept the Client ID (${r.code}). Check it was copied exactly, with nothing extra."
                 else -> "Trakt answered ${r.code}"
@@ -120,7 +158,8 @@ object Trakt {
         val end = System.currentTimeMillis() + dc.expiresIn * 1000L
         var interval = dc.interval.coerceAtLeast(1)
         while (System.currentTimeMillis() < end) {
-            delay(interval * 1000L)
+            delay(maxOf(interval * 1000L, retryAfter - System.currentTimeMillis()))
+            if (System.currentTimeMillis() >= end) break
             val r = withContext(Dispatchers.IO) {
                 try {
                     post(dc.host, "/oauth/device/token", buildJsonObject {
@@ -179,6 +218,7 @@ object Trakt {
         }
         for (h in hosts()) for (withRedirect in listOf(secret.isNotBlank(), secret.isBlank())) {
             val r = try { withContext(Dispatchers.IO) { post(h, "/oauth/token", body(withRedirect)) } } catch (e: Exception) { null } ?: continue
+            if (r.code == 429) return@withLock
             if (r.code == 200) {
                 val o = try { Net.json.parseToJsonElement(r.body).obj() } catch (e: Exception) { null } ?: continue
                 val token = o.s("access_token") ?: continue
@@ -193,6 +233,9 @@ object Trakt {
 
     fun signOut() {
         generation++
+        SidelineApp.progress.useLocalShelf()
+        nextCache.clear()
+        hiddenShows = emptySet()
         prefs.setTraktLogin("", "", 0L, "")
         outbox.clear()
         playbackIds.clear()
@@ -260,7 +303,7 @@ object Trakt {
     }
 
     data class SyncState(val running: Boolean = false, val success: Long = 0L,
-                         val pending: Int = 0, val error: String = "")
+                         val pending: Int = 0, val error: String = "", val missing: Int = 0)
     private val _sync = MutableStateFlow(SyncState())
     val syncState: StateFlow<SyncState> = _sync
     private val syncPrefs by lazy {
@@ -337,7 +380,7 @@ object Trakt {
 
     // ---------------- Watched progress ----------------
 
-    data class WatchedShow(val tmdb: String, val title: String, val year: String, val lastWatched: Long, val eps: Set<String>)
+    data class WatchedShow(val tmdb: String, val title: String, val year: String, val lastWatched: Long, val eps: Set<String>, val traktId: Long? = null)
 
     private val _watchedMovies = MutableStateFlow<Set<String>>(emptySet())
     /** TMDB ids of movies watched (on Trakt). */
@@ -360,7 +403,7 @@ object Trakt {
     fun refreshWatched(force: Boolean = false) {
         if (!signedIn || (!force && System.currentTimeMillis() - watchedAt < 10 * 60_000)) return
         watchedAt = System.currentTimeMillis()
-        scope.launch { try { loadWatched(); computeUpNext() } catch (_: Exception) {} }
+        requestProgress(true)
     }
 
     @Volatile private var movieHistory: List<Discover.Title> = emptyList()
@@ -401,7 +444,7 @@ object Trakt {
                 }
                 times[id] = stamps
                 map[id] = eps
-                shows += WatchedShow(id, show.s("title") ?: "", show.s("year") ?: "", time(sh.s("last_watched_at")), eps)
+                shows += WatchedShow(id, show.s("title") ?: "", show.s("year") ?: "", time(sh.s("last_watched_at")), eps, show["ids"].obj()?.l("trakt"))
             }
             if (session != generation) return false
             showsReady = true
@@ -409,12 +452,12 @@ object Trakt {
             _watchedEps.value = map
             _shows.value = shows.sortedByDescending { it.lastWatched }
         }
-        if (!extras) return filmsReady && showsReady
+        if (!filmsReady || !showsReady) return false
         hiddenShows = try {
             call("GET", "/users/hidden/progress_watched?type=show&limit=200").arr()
-                ?.mapNotNull { it.obj()?.get("show").obj()?.get("ids").obj()?.s("tmdb") }?.toSet() ?: hiddenShows
-        } catch (e: Exception) { hiddenShows }
-        refreshRatings()
+                ?.mapNotNull { it.obj()?.get("show").obj()?.get("ids").obj()?.s("tmdb") }?.toSet() ?: return false
+        } catch (e: Exception) { return false }
+        if (extras) refreshRatings()
         return filmsReady && showsReady
     }
 
@@ -482,6 +525,7 @@ object Trakt {
     fun start() {
         if (started) return
         started = true
+        retryAfter = syncPrefs.getLong("cooldown",0L)
         prefs.onWatchlistEdit = { syncSoon(3_000, watchlistOnly = true) }
         _sync.value = SyncState(success = syncPrefs.getLong("success",0L), pending = outbox.snapshot().size)
         scope.launch {
@@ -493,14 +537,14 @@ object Trakt {
         }
         scope.launch {
             while (true) {
-                delay(60_000L)
+                delay(kotlin.random.Random.nextLong(55_000L,70_000L))
                 if (SidelineApp.foreground && playing == null) requestProgress()
             }
         }
     }
 
     fun onAppOpen() = requestProgress()
-    fun syncNow() = requestProgress(true)
+    fun syncNow() { nextCache.clear(); requestProgress(true) }
 
     fun syncSoon(delayMs: Long, watchlistOnly: Boolean = false) {
         if (!watchlistOnly) {
@@ -508,21 +552,30 @@ object Trakt {
             return
         }
         soonJob?.cancel()
-        soonJob = scope.launch { delay(delayMs); runCatching { syncWatchlist() } }
+        soonJob = scope.launch { delay(delayMs); requestProgress() }
     }
 
     private fun requestProgress(force: Boolean = false) {
         if (!signedIn) return
         val session = generation
+        val requested = System.currentTimeMillis()
         scope.launch {
+            delay(kotlin.random.Random.nextLong(300L,1800L))
             syncLock.withLock {
                 if (!signedIn || generation != session) return@withLock
                 val now = System.currentTimeMillis()
                 if (now < retryAfter) {
-                    report { it.copy(error = "Trakt is rate limiting requests. Will retry automatically.") }
+                    report { it.copy(error = retryMessage()) }
                     return@withLock
                 }
-                if (!force && now - lastPoll < 4_000) return@withLock
+                val dirty = !prefs.wlSyncedOnce || prefs.wlLastLocal != prefs.watchlist.value.toSet()
+                if (repo.loading.value) {
+                    report { it.copy(error = "Waiting for your library") }
+                    return@withLock
+                }
+                if (requested <= lastPoll && !dirty && outbox.snapshot().isEmpty() && lastActivity != null) return@withLock
+                if (now - lastPoll < 4_000 && !dirty && outbox.snapshot().isEmpty() && lastActivity != null && (!force || repo.loading.value)) return@withLock
+                _status.value = ""
                 if (repo.movies.value.isEmpty() && repo.series.value.isEmpty()) {
                     report { it.copy(error = "Waiting for your library") }
                     return@withLock
@@ -532,21 +585,29 @@ object Trakt {
                 report { it.copy(running = true, error = "") }
                 try {
                     val activity = call("GET","/sync/last_activities",session = session)?.toString()
-                    if (force || full || activity == null || activity != lastActivity || outbox.snapshot().isNotEmpty()) {
+                    check(activity != null)
+                    val changed = activity != lastActivity
+                    val syncList = !repo.loading.value && (dirty || force || full || changed)
+                    val listOK = !syncList || runCatching { syncWatchlist() }.getOrDefault(false)
+                    if (force || full || changed || outbox.snapshot().isNotEmpty()) {
                         check(loadWatched(full))
                         watchedAt = now
                         check(syncPlayback(session))
                         if (session != generation) return@withLock
-                        lastActivity = activity
+                        lastActivity = if (repo.loading.value || !listOK) null else activity
                     }
                     if (session != generation) return@withLock
-                    check(outbox.snapshot().isEmpty())
+                    if (!listOK) {
+                        lastActivity = null
+                        report { it.copy(error = status.value.ifBlank { "My List has unconfirmed changes. Will retry automatically." }) }
+                    }
+                    check(listOK && outbox.snapshot().isEmpty() && !repo.loading.value)
                     val completed = System.currentTimeMillis()
                     syncPrefs.edit().putLong("success",completed).apply()
                     report { it.copy(running = false, success = completed) }
                     if (full && !repo.loading.value) {
                         lastFull = now
-                        runCatching { syncWatchlist() }
+                        // Watchlist acknowledgement is part of a successful sync.
                         runCatching { checkNewEpisodes() }
                     }
                 } catch (_: Exception) {
@@ -605,11 +666,12 @@ object Trakt {
      * Two-way watchlist. Adding or removing on either side does the same on the other. Trakt titles that aren't in
      * your library stay on Trakt but aren't shown here (they appear by themselves if your provider adds them later).
      */
-    suspend fun syncWatchlist() = wlLock.withLock {
-        if (!signedIn) return@withLock
-        val index = index() ?: return@withLock
-        val tm = call("GET", "/sync/watchlist/movies")?.arr() ?: return@withLock
-        val ts = call("GET", "/sync/watchlist/shows")?.arr() ?: return@withLock
+    suspend fun syncWatchlist(): Boolean = wlLock.withLock {
+        if (!signedIn || repo.loading.value) return@withLock false
+        val session = generation
+        val index = index() ?: return@withLock false
+        val tm = call("GET", "/sync/watchlist/movies",session=session)?.arr() ?: return@withLock false
+        val ts = call("GET", "/sync/watchlist/shows",session=session)?.arr() ?: return@withLock false
         val traktNow = LinkedHashMap<String, Discover.Title>()
         tm.forEach { e -> titleOf(e.obj()?.get("movie").obj(), false)?.let { traktNow["movie:${it.tmdbId}"] = it } }
         ts.forEach { e -> titleOf(e.obj()?.get("show").obj(), true)?.let { traktNow["show:${it.tmdbId}"] = it } }
@@ -624,10 +686,23 @@ object Trakt {
         val removedL = if (first) emptySet() else lastLocal - localSet
 
         // Your changes here → Trakt.
-        val pushAdd = addedL.mapNotNull { traktKeyOf(it, lookUp = true) }.filter { it !in traktKeys }.toSet()
-        val pushRemove = removedL.mapNotNull { traktKeyOf(it, lookUp = true) }.filter { it in traktKeys && it !in (traktKeys - lastTrakt) }.toSet()
-        if (pushAdd.isNotEmpty()) call("POST", "/sync/watchlist", idsBody(pushAdd))
-        if (pushRemove.isNotEmpty()) call("POST", "/sync/watchlist/remove", idsBody(pushRemove))
+        val unresolved = mutableSetOf<String>()
+        suspend fun resolve(key: String): String? {
+            val id = traktKeyOf(key, lookUp = true)
+            if (id == null) unresolved.add(key)
+            return id
+        }
+        val pushAdd = addedL.mapNotNull { resolve(it) }.filter { it !in traktKeys }.toSet()
+        val pushRemove = removedL.mapNotNull { resolve(it) }.filter { it in traktKeys && it in lastTrakt }.toSet()
+        suspend fun confirmed(path: String, keys: Set<String>, field: String): Boolean {
+            if (keys.isEmpty()) return true
+            val reply = call("POST",path,idsBody(keys),session=session).obj() ?: return false
+            val counts = reply[field].obj() ?: return false
+            return (counts.i("movies") ?: 0) == keys.count { it.startsWith("movie:") } &&
+                (counts.i("shows") ?: 0) == keys.count { it.startsWith("show:") }
+        }
+        if (!confirmed("/sync/watchlist",pushAdd,"added") ||
+            !confirmed("/sync/watchlist/remove",pushRemove,"deleted")) return@withLock false
 
         // Trakt's changes → here.
         val out = local.toMutableList()
@@ -644,11 +719,15 @@ object Trakt {
             for (lk in out) if (lk !in addedL && traktKeyOf(lk, lookUp = false)?.let { it in removedT } == true) drop += lk
             out.removeAll(drop)
         }
-        if (out != local) prefs.setWatchlist(out)
-
-        prefs.wlLastTrakt = (traktKeys + pushAdd - pushRemove).toSet()
-        prefs.wlLastLocal = prefs.watchlist.value.toSet()
-        prefs.wlSyncedOnce = true
+        // Commit only the acknowledged delta. Preserve edits made while the requests were running.
+        synchronized(prefs) {
+            if (session != generation || prefs.watchlist.value != local) return@withLock false
+            if (out != local) prefs.setWatchlist(out)
+            prefs.wlLastTrakt = (traktKeys + pushAdd - pushRemove).toSet()
+            prefs.wlLastLocal = (out.toSet() - unresolved) + (lastLocal intersect unresolved)
+            prefs.wlSyncedOnce = true
+        }
+        unresolved.isEmpty()
     }
 
     // ---------------- Resume anywhere ----------------
@@ -701,7 +780,25 @@ object Trakt {
             else Target(false,id)
     }
 
+    private data class Next(val watched: Long, val seen: Int, val fetched: Long, val episode: JsonObject?)
+    private val nextCache = java.util.concurrent.ConcurrentHashMap<Long,Next>()
+
+    private suspend fun nextFor(show: WatchedShow, session: Long): JsonObject? {
+        val id = show.traktId ?: return null
+        val now = System.currentTimeMillis()
+        nextCache[id]?.let {
+            if (it.watched == show.lastWatched && it.seen == show.eps.size && now - it.fetched < 15 * 60_000L)
+                return it.episode
+        }
+        val progress = call("GET","/shows/$id/progress/watched?specials=false",session=session).obj()
+        check(progress != null && "next_episode" in progress && generation == session)
+        val episode = progress["next_episode"].obj()
+        nextCache[id] = Next(show.lastWatched,show.eps.size,now,episode)
+        return episode
+    }
+
     private suspend fun syncPlayback(session: Long): Boolean {
+        val startedAt = System.currentTimeMillis()
         val index = index() ?: return false
         val items = call("GET", "/sync/playback?extended=full&limit=100",session = session)?.arr() ?: return false
         val remote = HashMap<Target,Long>()
@@ -710,7 +807,6 @@ object Trakt {
         val incoming = ArrayList<ProgressEntry>()
         val completed = HashMap<String,Long>()
         val known = prefs.tmdbIds.value
-        val cutoff = System.currentTimeMillis() - 60L * 24 * 3600_000
         val movieIds = HashMap<String,String>()
         for (t in movieHistory) {
             val m = index.movie(t) ?: continue
@@ -734,7 +830,8 @@ object Trakt {
             val target = playbackTarget(o) ?: continue
             val paused = time(o.s("paused_at"))
             remote[target] = maxOf(remote[target] ?: 0L,paused)
-            if (paused < cutoff || paused <= watchedAt(target) || !isSynced(target.isTv,target.tmdbId)) continue
+            if (target.isTv && target.tmdbId in hiddenShows) continue
+            if (paused <= 0L || paused <= watchedAt(target) || !isSynced(target.isTv,target.tmdbId)) continue
             val pct = o.s("progress")?.toDoubleOrNull()?.takeIf { it >= 1 && it < 100 } ?: continue
             val data = o[if (target.isTv) "show" else "movie"].obj() ?: continue
             val title = titleOf(data,target.isTv) ?: continue
@@ -764,35 +861,45 @@ object Trakt {
         }
 
         // Don't keep the network lock while resolving provider episode metadata.
+        val uploading = outbox.snapshot().map { it.libraryKey }.toSet()
         scrobbleLock.withLock {
             for (event in outbox.snapshot().take(10)) {
                 if (session != generation || System.currentTimeMillis() < retryAfter) break
                 if (event.libraryKey != playing) send(event,session,remote)
             }
         }
-        fun applySnapshot() {
-            if (!signedIn || session != generation) return
-            val guarded = outbox.snapshot().map { it.libraryKey }.toSet() + listOfNotNull(playing)
-            SidelineApp.progress.reconcile(incoming,completed,guarded)
-        }
-        applySnapshot()
-        // Bring the next available episode into the same store used by Home, Series and title details.
-        for ((show,sr) in following(index,25)) {
+        // Only publish once the account snapshot is complete. A provider gap must never
+        // silently advance a series to a later episode.
+        val nextRows = ArrayList<UpNext>()
+        var missing = 0
+        for ((show,sr) in following(index,40)) {
             if (session != generation) return false
             val group = "series:${sr.accountId}:${sr.seriesId}"
             if (known[group]?.let { it != show.tmdb } == true || show.lastWatched <= 0L) continue
             if (incoming.any { it.groupKey == group && it.updated > show.lastWatched }) continue
-            val eps = episodesOf(sr,6 * 3600_000L)
-            val last = episodeTimes[show.tmdb]?.maxByOrNull { it.value }?.takeIf { it.value > 0L }?.key
-            val latest = last ?: eps.lastOrNull { "${it.season}:${it.number}" in show.eps }
-                ?.let { "${it.season}:${it.number}" } ?: continue
-            val next = nextAfterWatch(eps, latest.substringBefore(':').toIntOrNull() ?: continue,
-                latest.substringAfter(':').toIntOrNull() ?: continue,show.eps) ?: continue
-            incoming += queuedEpisode(sr,next,show.lastWatched)
+            val target = nextFor(show,session) ?: continue
+            val season = target.i("season") ?: continue
+            val number = target.i("number") ?: continue
+            val next = episodesOf(sr,6 * 3600_000L).firstOrNull { it.season == season && it.number == number }
+            if (next == null) { missing++; continue }
+            val episode = target.s("title")?.let { next.copy(title = it) } ?: next
+            nextRows += UpNext(sr,episode,show.tmdb,show.lastWatched)
+            incoming += queuedEpisode(sr,episode,show.lastWatched)
+            if (nextRows.size >= 30) break
         }
-        applySnapshot()
-        if (session == generation) computeUpNext()
-        return session == generation
+        if (!signedIn || session != generation || repo.loading.value) return false
+        val guarded = outbox.snapshot().map { it.libraryKey }.toMutableSet()
+        guarded.addAll(uploading)
+        playing?.let { guarded.add(it) }
+        for (row in SidelineApp.progress.entries.value) {
+            val id = known[row.groupKey]
+            if (row.updated >= startedAt || id != null && !isSynced(row.kind == "episode",id))
+                guarded.add(row.groupKey)
+        }
+        SidelineApp.progress.reconcile(incoming,completed,guarded,mirror=prefs.traktSyncAll.value)
+        _upNext.value = nextRows
+        report { it.copy(missing = missing) }
+        return true
     }
 
     // ---------------- Your provider's episodes (cached) ----------------
@@ -810,7 +917,7 @@ object Trakt {
 
     /** Shows you're following: watched on Trakt in the last year, not hidden there, and in your library. */
     private suspend fun following(index: Discover.Index, max: Int): List<Pair<WatchedShow, Series>> {
-        val since = System.currentTimeMillis() - 365L * 24 * 3600_000
+        val since = 0L
         return _shows.value.asSequence()
             .filter { it.tmdb !in hiddenShows && it.lastWatched > since && isSynced(true,it.tmdb) }
             .mapNotNull { s -> index.series(Discover.Title(s.tmdb, true, s.title, s.year, "", null, null, null))?.let { s to it } }
@@ -826,26 +933,6 @@ object Trakt {
     private val _upNext = MutableStateFlow<List<UpNext>>(emptyList())
     /** Next unwatched episode of each show you follow (newest first), when your library has it. */
     val upNext: StateFlow<List<UpNext>> = _upNext
-
-    private suspend fun computeUpNext() {
-        if (!signedIn) return
-        val index = index() ?: return
-        val out = ArrayList<UpNext>()
-        val current = SidelineApp.progress.entries.value.associateBy { it.groupKey }
-        for ((show, sr) in following(index, 25)) {
-            val pending = current["series:${sr.accountId}:${sr.seriesId}"]
-            if (pending != null) {
-                if (pending.queued) out += UpNext(sr,pending.toEpisode(),show.tmdb,show.lastWatched)
-                continue
-            }
-            val eps = episodesOf(sr, 6 * 3600_000L)
-            val last = eps.indexOfLast { "${it.season}:${it.number}" in show.eps }
-            if (last < 0) continue
-            val next = eps.drop(last + 1).firstOrNull { "${it.season}:${it.number}" !in show.eps } ?: continue
-            out += UpNext(sr, next, show.tmdb, show.lastWatched)
-        }
-        _upNext.value = out
-    }
 
     // ---------------- New episodes in your library ----------------
 
@@ -880,7 +967,7 @@ object Trakt {
             sp.edit().putStringSet(k, ids).apply()
         }
         if (found.isNotEmpty()) _newEpisodes.value = (_newEpisodes.value + found).distinctBy { "${it.series.accountId}:${it.episode.id}" }.take(12)
-        if (found.isNotEmpty()) computeUpNext()
+        if (found.isNotEmpty()) nextCache.clear()
     }
 
     /** Trakt's own picks for you (signed in): TMDB ids. */

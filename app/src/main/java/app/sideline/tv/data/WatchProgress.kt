@@ -79,17 +79,36 @@ class WatchProgress(context: Context) {
     private val _entries = MutableStateFlow(load())
     val entries: StateFlow<List<ProgressEntry>> = _entries
 
+    private val _shelf = MutableStateFlow(runCatching {
+        sp.getString("cloudShelf",null)?.let { json.decodeFromString(ser,it) }
+    }.getOrNull() ?: _entries.value)
+    val shelf: StateFlow<List<ProgressEntry>> = _shelf
+    private var mirrored = sp.contains("cloudShelf")
+
+    @Synchronized fun useLocalShelf() {
+        mirrored = false
+        sp.edit().remove("cloudShelf").apply()
+        _shelf.value = _entries.value
+    }
+
     private fun load(): List<ProgressEntry> = try {
         sp.getString("list", null)?.let { json.decodeFromString(ser, it) } ?: emptyList()
     } catch (e: Exception) { emptyList() }
 
     private fun save(list: List<ProgressEntry>) {
+        if (mirrored) {
+            val before = _entries.value.associateBy { it.groupKey }
+            val after = list.associateBy { it.groupKey }
+            val changed = (before.keys + after.keys).filter { before[it] != after[it] }.toSet()
+            _shelf.value = traktShelf(list, _shelf.value, changed)
+            sp.edit().putString("cloudShelf",json.encodeToString(ser,_shelf.value)).apply()
+        } else _shelf.value = list
         _entries.value = list
         sp.edit().putString("list", json.encodeToString(ser, list)).apply()
     }
 
     // Re-read local state under the same lock as the player before committing a network snapshot.
-    @Synchronized fun reconcile(incoming: List<ProgressEntry>, completed: Map<String, Long>, guarded: Set<String>) {
+    @Synchronized fun reconcile(incoming: List<ProgressEntry>, completed: Map<String, Long>, guarded: Set<String>, mirror: Boolean = false) {
         val old = _entries.value
         val blocked = dismissed().toMutableMap()
         for (entry in incoming) {
@@ -108,6 +127,12 @@ class WatchProgress(context: Context) {
             sp.edit().putStringSet("done", done).apply()
         }
         if (old != rows) save(rows)
+        if (mirror) {
+            mirrored = true
+            val cloud = reconcileProgress(emptyList(), incoming, completed, blocked, guarded)
+            _shelf.value = traktShelf(rows, cloud, guarded)
+            sp.edit().putString("cloudShelf",json.encodeToString(ser,_shelf.value)).apply()
+        } else useLocalShelf()
     }
 
     private fun Set<String>.takeLastSet() = if (size > 3000) drop(size - 3000).toSet() else this

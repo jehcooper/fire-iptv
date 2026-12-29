@@ -58,7 +58,7 @@ fun HomeScreen(goTo: (Tab) -> Unit) {
     val recent by prefs.recentChannels.collectAsState()
     val favCh by prefs.favChannels.collectAsState()
     val errors by repo.errors.collectAsState()
-    val progress by SidelineApp.progress.entries.collectAsState()
+    val progress by SidelineApp.progress.shelf.collectAsState()
     val upNext by app.sideline.tv.data.Trakt.upNext.collectAsState()
     var openGame by remember { mutableStateOf<Game?>(null) }
     var openMovie by remember { mutableStateOf<app.sideline.tv.data.Movie?>(null) }
