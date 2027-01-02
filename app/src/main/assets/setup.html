@@ -187,6 +187,7 @@ function rDisplay(){
    <label class="chk"><input type="checkbox" id="auto" ${d.autoFollowTeams?'checked':''}> Score pop-ups for my favourite teams automatically</label></div>
   <div class="card"><h2>Subtitles</h2>
    <label class="chk"><input type="checkbox" id="subs" ${d.subsOn?'checked':''}> Subtitles on by default for movies & series</label>
+   <label>Subtitle size</label><select id="subsSize">${['Small','Medium','Large','Extra large'].map(s=>`<option ${s===d.subsSize?'selected':''}>${s}</option>`).join('')}</select>
    <label>Language code (e.g. en, fr, hi)</label><input type="text" id="lang" value="${esc(d.subsLang)}" autocapitalize="off"></div>`;
 }
 
@@ -202,7 +203,7 @@ function collect(){
     case 'categories': return {hidden:[...S.catHidden]};
     case 'keys': return {tmdb:$('#tmdb').value.trim(),omdb:$('#omdb').value.trim(),osKey:$('#osKey').value.trim(),osUser:$('#osUser').value.trim(),osPass:$('#osPass').value,traktId:$('#traktId').value.trim(),traktSecret:$('#traktSecret').value.trim(),youtube:$('#youtube').value.trim()};
     case 'guide': return {source:(document.querySelector('[name=gs]:checked')||{}).value||'full',url:$('#gurl').value.trim()};
-    case 'display': {const d={theme:($('#theme')||{}).value,themes:S.display.themes,font:($('#font')||{}).value,fonts:S.display.fonts,panelTransparency:+$('#pt').value,popupTransparency:+$('#ppt').value,spoilerFree:$('#spoil').checked,autoFollowTeams:$('#auto').checked,subsOn:$('#subs').checked,subsLang:$('#lang').value.trim()};S.display=d;return d}
+    case 'display': {const d={theme:($('#theme')||{}).value,themes:S.display.themes,font:($('#font')||{}).value,fonts:S.display.fonts,panelTransparency:+$('#pt').value,popupTransparency:+$('#ppt').value,spoilerFree:$('#spoil').checked,autoFollowTeams:$('#auto').checked,subsOn:$('#subs').checked,subsSize:$('#subsSize').value,subsLang:$('#lang').value.trim()};S.display=d;return d}
   }
 }
 $('#save').onclick=async()=>{

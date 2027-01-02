@@ -126,6 +126,13 @@ class Prefs(context: Context) {
     private val _subsOn = MutableStateFlow(sp.getBoolean("subsOn", false))
     /** Subtitles on by default for movies & series. */
     val subsOn: StateFlow<Boolean> = _subsOn
+    private val _subsSize = str("subsSize", "Medium")
+    val subsSize: StateFlow<String> = _subsSize
+    fun setSubsSize(size: String) {
+        if (size !in subtitleSizes) return
+        _subsSize.value = size
+        sp.edit().putString("subsSize", size).apply()
+    }
     private val _subsLang = str("subsLang", "en")
     val subsLang: StateFlow<String> = _subsLang
     private val _osKey = str("osKey", "")
@@ -398,3 +405,5 @@ class Prefs(context: Context) {
         val DEFAULT_LEAGUES = setOf("nhl", "nfl", "nba", "mlb", "epl")
     }
 }
+
+internal val subtitleSizes = linkedMapOf("Small" to 0.85f, "Medium" to 1.15f, "Large" to 1.45f, "Extra large" to 1.8f)

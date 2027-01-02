@@ -141,6 +141,8 @@ class PlayerActivity : ComponentActivity() {
     private var timeline by mutableStateOf(false)
     private var button by mutableStateOf(0)
     private var barTick by mutableStateOf(0)
+    @Volatile private var offsetMs = 0
+    private var timing by mutableStateOf(0)
     private var adjusting by mutableStateOf(false)
     private var playing by mutableStateOf(false)
     private var subsPanel by mutableStateOf(false)
@@ -216,7 +218,8 @@ class PlayerActivity : ComponentActivity() {
                 context: android.content.Context, output: TextOutput, outputLooper: android.os.Looper,
                 extensionRendererMode: Int, out: java.util.ArrayList<Renderer>,
             ) {
-                out.add(TextRenderer(output, outputLooper).apply { experimentalSetLegacyDecodingEnabled(true) })
+                val text = TextRenderer(output, outputLooper).apply { experimentalSetLegacyDecodingEnabled(true) }
+                out.add(SubtitleClock(text) { offsetMs })
             }
         }
         // If the stick's first choice of video decoder won't start, try the next one instead of failing.
@@ -356,6 +359,7 @@ class PlayerActivity : ComponentActivity() {
         }
         setSafeContent {
             SidelineTheme {
+                val subtitleSize by prefs.subsSize.collectAsState()
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     AndroidView(
                         factory = { ctx ->
@@ -367,9 +371,15 @@ class PlayerActivity : ComponentActivity() {
                                     CaptionStyleCompat(android.graphics.Color.WHITE, 0x99000000.toInt(), android.graphics.Color.TRANSPARENT,
                                         CaptionStyleCompat.EDGE_TYPE_NONE, android.graphics.Color.WHITE, null),
                                 )
-                                subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 1.15f)
                                 keepScreenOn = true
                                 player = this@PlayerActivity.player
+                            }
+                        },
+                        update = { view ->
+                            view.subtitleView?.apply {
+                                setApplyEmbeddedFontSizes(false)
+                                setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION *
+                                    (app.sideline.tv.data.subtitleSizes[subtitleSize] ?: 1.15f))
                             }
                         },
                         modifier = Modifier.fillMaxSize(),
@@ -387,6 +397,7 @@ class PlayerActivity : ComponentActivity() {
                     app.sideline.tv.ui.ChannelMenuHost()
                     app.sideline.tv.ui.ConfirmHost()
                     if (subsPanel) SubtitlesPanel()
+                    if (adjusting) AdjustmentPanel()
                     LiveExtras()
                 }
             }
@@ -471,6 +482,10 @@ class PlayerActivity : ComponentActivity() {
             listOf("en", "fr", "es", "hi", "de", "pt-br", "ar")
                 .firstOrNull { langMatches(t.language, it) }?.let(prefs::setSubsLang)
         }
+        val format = t.group.getTrackFormat(t.index)
+        val id = if (format.label == "OpenSubtitles" && externalSub != null) "file:${externalSub?.name}"
+            else "track:${t.group.mediaTrackGroup.id}:${t.index}:${format.id}:${t.label}:${t.language}"
+        loadTiming(id)
         subtitleChoice(userAction, true, prefs::setSubsOn)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false)
@@ -531,6 +546,7 @@ class PlayerActivity : ComponentActivity() {
         if (live || inactive || key != fileKey()) return
         subtitleFiles.edit().putInt(key, fileId).apply()
         subtitleChoice(userAction, true, prefs::setSubsOn)
+        loadTiming("file:${file.name}")
         externalSub = file
         subsRecoveryTried = false
         val pos = player.currentPosition
@@ -556,6 +572,7 @@ class PlayerActivity : ComponentActivity() {
         onBackup = failover
         catchUp = false
         live = true
+        offsetMs = 0
         current = c
         title = c.name
         subtitle = repo.categoryName(c)
@@ -1652,6 +1669,60 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
             }
+            }
+        }
+    }
+
+    private fun loadTiming(id: String) {
+        val key = "track:$vodKey"
+        if (subtitleFiles.getString(key, null) != id) {
+            subtitleFiles.edit().putString(key, id).remove("delay:$vodKey").apply()
+        }
+        timing = subtitleFiles.getInt("delay:$vodKey", 0).coerceIn(-10000, 10000)
+        offsetMs = timing
+    }
+
+    private fun shift(steps: Int) {
+        timing = changeOffset(timing, steps)
+        offsetMs = timing
+        subtitleFiles.edit().putInt("delay:$vodKey", timing).apply()
+    }
+
+    @Composable
+    private fun AdjustmentPanel() {
+        val size by prefs.subsSize.collectAsState()
+        val first = remember { FocusRequester() }
+        val initial = remember { size }
+        val track = textTracks().firstOrNull { it.selected }
+        val mime = track?.group?.getTrackFormat(track.index)?.sampleMimeType.orEmpty()
+        val bitmap = mime.contains("pgs") || mime.contains("dvbsubs") || mime.contains("vobsub") ||
+            player.currentCues.cues.any { it.bitmap != null }
+        TvDialog({ adjusting = false }, dim = false) {
+            Box(Modifier.fillMaxSize().panelKeys(), contentAlignment = Alignment.CenterEnd) {
+                Column(Modifier.width(350.dp).background(C.Bg).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Subtitle size and timing", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    if (bitmap) Text("This subtitle type can't be resized", color = C.Muted, fontSize = 15.sp)
+                    else app.sideline.tv.data.subtitleSizes.keys.forEach { label ->
+                        Chip(label, size == label, modifier = if (label == initial) Modifier.focusRequester(first) else Modifier,
+                            onClick = { prefs.setSubsSize(label) })
+                    }
+                    if (track == null) Text("Select a subtitle track to adjust timing.", color = C.Muted, fontSize = 15.sp)
+                    else {
+                        val direction = if (timing < 0) "earlier" else "later"
+                        Text(if (timing == 0) "In sync · 0 s" else "${kotlin.math.abs(timing) / 1000f} s $direction",
+                            color = C.Accent, fontSize = 17.sp)
+                        Chip("Earlier  −0.5 s", false, modifier = if (bitmap) Modifier.focusRequester(first) else Modifier, onClick = { shift(-1) })
+                        Chip("Later  +0.5 s", false, onClick = { shift(1) })
+                        Chip("Reset", false, onClick = { shift(0) })
+                    }
+                }
+            }
+            SafeEffect(Unit) {
+                repeat(12) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    if (first.tryFocus()) return@SafeEffect
+                }
             }
         }
     }

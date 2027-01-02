@@ -393,6 +393,13 @@ fun SettingsScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Chip(if (subsOn) "✓ Subtitles on" else "Subtitles off", subsOn, onClick = { prefs.setSubsOn(!subsOn) })
                 }
+                val currentSize by prefs.subsSize.collectAsState()
+                Text("Subtitle size", color = C.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    app.sideline.tv.data.subtitleSizes.keys.forEach { size ->
+                        Chip(size, currentSize == size, onClick = { prefs.setSubsSize(size) })
+                    }
+                }
                 Text("Language:", color = C.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                     items(listOf("en" to "English", "fr" to "French", "es" to "Spanish", "hi" to "Hindi", "de" to "German", "pt-br" to "Portuguese", "ar" to "Arabic")) { (code, name) ->

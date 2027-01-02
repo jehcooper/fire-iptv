@@ -23,6 +23,13 @@ class NowPlayingTest {
                 keyOwner(bit(0), bit(1), bit(2), bit(3), bit(4), bit(5), bit(6)))
         }
     }
+    @Test fun timing() {
+        assertEquals(500, changeOffset(0, 1))
+        assertEquals(-500, changeOffset(0, -1))
+        assertEquals(-10000, changeOffset(-10000, -1))
+        assertEquals(10000, changeOffset(10000, 1))
+        assertEquals(0, changeOffset(5000, 0))
+    }
     @Test fun times() {
         assertEquals("", remaining(-1, 0))
         assertEquals("", remaining(0, 0))

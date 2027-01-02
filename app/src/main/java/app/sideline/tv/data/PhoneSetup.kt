@@ -58,6 +58,7 @@ object PhoneSetup {
                 put("spoilerFree", prefs.spoilerFree.value)
                 put("autoFollowTeams", prefs.autoFollowTeams.value)
                 put("subsOn", prefs.subsOn.value)
+                put("subsSize", prefs.subsSize.value)
                 put("subsLang", prefs.subsLang.value)
             }
             putJsonObject("sports") {
@@ -138,6 +139,7 @@ object PhoneSetup {
                 prefs.setSpoilerFree(d.bool("spoilerFree"))
                 prefs.setAutoFollowTeams(d.bool("autoFollowTeams"))
                 prefs.setSubsOn(d.bool("subsOn"))
+                prefs.setSubsSize(d.str("subsSize"))
                 d.str("subsLang").takeIf { it.isNotBlank() }?.let { prefs.setSubsLang(it.trim().lowercase()) }
             }
             "sports" -> {
