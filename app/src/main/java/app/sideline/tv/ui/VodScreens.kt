@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -187,7 +189,28 @@ private fun <T> VodBrowser(
             addAll(visibleCats.map { it.accountId.toString() + ":" + it.id }.distinct())
         }
         val entryKey = if (selected == FIND) WATCHLIST else selected
-        fun mark(k: String) = if (entryKey == k) Modifier.focusRequester(entryReq) else Modifier
+        val firstButton = remember { FocusRequester() }
+        val grid = rememberSaveable(section, saver = LazyGridState.Saver) { LazyGridState() }
+        val nav = remember(section, grid) { VodFocus(if (section == FIND) searchBar else firstButton, grid) }
+        val scope = rememberSafeScope()
+        androidx.compose.runtime.SideEffect {
+            nav.toRail = if (section == FIND) null else ({
+                scope.launch {
+                    val index = keys.indexOf(section)
+                    if (index >= 0 && selected == section && !entryReq.tryFocus()) {
+                        rail.scrollToItem(index)
+                        repeat(8) {
+                            androidx.compose.runtime.withFrameNanos { }
+                            if (selected != section || entryReq.tryFocus()) return@launch
+                        }
+                    }
+                }
+                Unit
+            })
+        }
+        fun mark(k: String) = if (entryKey == k) Modifier.focusRequester(entryReq).focusProperties {
+            if (section != FIND) right = nav.destination(section == FEATURED)
+        } else Modifier
         EnterTab(if (kind == "series") Tab.Series else Tab.Movies, entryReq, keys.indexOf(entryKey), rail, entryKey)
         val isSeries = kind == "series"
         val serif = androidx.compose.ui.text.font.FontFamily.Serif
@@ -196,10 +219,10 @@ private fun <T> VodBrowser(
             modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
         LazyColumn(Modifier.fillMaxWidth(), state = rail, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp)) {
             if (featured != null) item { CategoryItem("Featured", selected == FEATURED,
-                modifier = if (entryKey == FEATURED) Modifier.focusRequester(entryReq) else Modifier) { selected = FEATURED } }
+                modifier = mark(FEATURED)) { selected = FEATURED } }
             if (continueItems.isNotEmpty()) item { CategoryItem("Continue watching", selected == CONTINUE, modifier = mark(CONTINUE)) { selected = CONTINUE } }
             item { CategoryItem("Watchlist  ($watchCount)", selected == WATCHLIST,
-                modifier = if (entryKey == WATCHLIST) Modifier.focusRequester(entryReq) else Modifier) { selected = WATCHLIST } }
+                modifier = mark(WATCHLIST)) { selected = WATCHLIST } }
             item { CategoryItem("All titles  (${visibleAll.size})", selected == EVERYTHING, modifier = mark(EVERYTHING)) { selected = EVERYTHING } }
             item { CategoryItem("Recently added", selected == ALL, modifier = mark(ALL)) { selected = ALL } }
             items((visibleCats).distinctBy { "${it.accountId}:${it.id}" }, key = { "${it.accountId}:${it.id}" }) { c ->
@@ -227,9 +250,6 @@ private fun <T> VodBrowser(
                 FIND -> "Search results"
                 else -> visibleCats.firstOrNull { "${it.accountId}:${it.id}" == selected }?.name.orEmpty()
             }
-            val firstButton = remember { FocusRequester() }
-            val grid = rememberSaveable(section, saver = LazyGridState.Saver) { LazyGridState() }
-            val nav = remember(section, grid) { VodFocus(if (section == FIND) searchBar else firstButton, grid) }
             val restore = if (fresh != null && retained.rows !== fresh && retained.rows != null) nav.active else null
             androidx.compose.runtime.SideEffect { retained.commit(fresh) }
             SafeEffect(nav, fresh) {
@@ -592,10 +612,10 @@ private fun FeaturedMovies(movies: List<Movie>, onOpen: (Movie) -> Unit) {
                     Column {
                         Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
                         GlideRow(featured = true, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 4.dp)) {
-                            items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
-                                val m = i.movie ?: return@items
+                            itemsIndexed((row.items).distinctBy { it.t.tmdbId }, key = { _, it -> it.t.tmdbId }) { index, i ->
+                                val m = i.movie ?: return@itemsIndexed
                                 PosterCard(i.t.title, i.t.poster ?: m.poster, onClick = { onOpen(m) },
-                                    modifier = if (row.title == r.first().title) LocalFeaturedFocus.current?.tile(i.t.tmdbId, 0, 1) ?: Modifier else Modifier,
+                                    modifier = LocalFeaturedFocus.current?.tile("${row.title}:${i.t.tmdbId}", index, Int.MAX_VALUE, row.title == r.first().title) ?: Modifier,
                                     onMenu = { TitleOptions.show(OptTarget(movie = m, tmdb = i.t)) },
                                     playable = true, score = libraryScore(m, known = i.t.score),
                                     meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull()).joinToString(" · "))
@@ -636,10 +656,10 @@ private fun FeaturedSeries(series: List<Series>, onOpen: (Series) -> Unit) {
                     Column {
                         Text(row.title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
                         GlideRow(featured = true, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 24.dp, bottom = 4.dp)) {
-                            items((row.items).distinctBy { it.t.tmdbId }, key = { it.t.tmdbId }) { i ->
-                                val sr = i.series ?: return@items
+                            itemsIndexed((row.items).distinctBy { it.t.tmdbId }, key = { _, it -> it.t.tmdbId }) { index, i ->
+                                val sr = i.series ?: return@itemsIndexed
                                 PosterCard(i.t.title, i.t.backdrop?.replace("/w1280/", "/w780/") ?: i.t.poster ?: sr.cover, onClick = { onOpen(sr) },
-                                    modifier = if (row.title == r.first().title) LocalFeaturedFocus.current?.tile(i.t.tmdbId, 0, 1) ?: Modifier else Modifier,
+                                    modifier = LocalFeaturedFocus.current?.tile("${row.title}:${i.t.tmdbId}", index, Int.MAX_VALUE, row.title == r.first().title) ?: Modifier,
                                     onMenu = { TitleOptions.show(OptTarget(series = sr, tmdb = i.t)) },
                                     playable = true, score = libraryScore(series = sr, known = i.t.score),
                                     meta = listOfNotNull(i.t.year.takeIf { it.isNotBlank() }, app.sideline.tv.data.TmdbApi.genreNames(i.t).firstOrNull()).joinToString(" · "))
