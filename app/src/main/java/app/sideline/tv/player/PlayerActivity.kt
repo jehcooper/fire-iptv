@@ -2,6 +2,7 @@ package app.sideline.tv.player
 
 import app.sideline.tv.ui.fracIn
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import app.sideline.tv.ui.SafeEffect
 
 import app.sideline.tv.data.Diagnostics
@@ -135,6 +136,12 @@ class PlayerActivity : ComponentActivity() {
     private var vodKey: String? = null
     private var vodItem: Play.Item.Vod? = null
     private var vodUrl: String? = null
+    private var bar by mutableStateOf(false)
+    private var timeline by mutableStateOf(false)
+    private var button by mutableStateOf(0)
+    private var barTick by mutableStateOf(0)
+    private var adjusting by mutableStateOf(false)
+    private var playing by mutableStateOf(false)
     private var subsPanel by mutableStateOf(false)
     private var subsInitDone = false
     private var subsRecoveryTried = false
@@ -264,6 +271,7 @@ class PlayerActivity : ComponentActivity() {
                         if (detail.isNotBlank()) ": $detail" else "")
                 } catch (e: Exception) { app.sideline.tv.data.CrashLog.skipped(e, "player event: onPlayerError") }
             }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 try {
                     paused = !playWhenReady
@@ -325,7 +333,7 @@ class PlayerActivity : ComponentActivity() {
 
         val ui = getSharedPreferences("player_ui", MODE_PRIVATE)
         statsOn = false
-        val kind = if (item is Play.Item.Vod) "vod" else "live"
+        val kind = if (item is Play.Item.Vod) "vod44" else "live"
         if (!ui.getBoolean("keys_$kind", false)) {
             ui.edit().putBoolean("keys_$kind", true).apply()
             keysCard = kind
@@ -432,7 +440,7 @@ class PlayerActivity : ComponentActivity() {
         externalSub = null
         subtitlesOff()
         start(url, null, pos)
-        flash("Subtitles caused a playback error on this file, so they're off. Press ▲ to try a different one.")
+        flash("Subtitles caused a playback error on this file, so they're off. Press ▲ for now playing & subtitles.")
     }
 
     private fun subtitlesOff() {
@@ -711,10 +719,10 @@ class PlayerActivity : ComponentActivity() {
         if (nextLabel == null) skipLabel?.let { SkipPrompt(it) }
         if (!paused) nextLabel?.let { NextEpisodeCard(it, nextIn) }
         keysCard?.let { k ->
-            if (k == "vod") KeysCard("Remote buttons · movies & shows", listOf(
+            if (k == "vod44") KeysCard("Remote buttons · movies & shows", listOf(
                 "OK  /  ⏯" to "Pause and play",
                 "◀  ▶" to "Back 10 seconds · forward 30 seconds",
-                "▲" to "Subtitles",
+                "▲" to "Now playing & subtitles",
                 "OK on a prompt" to "Skip intro, recap or credits; play the next episode",
                 "≡" to "Live games & scores",
                 "Back" to "Leave (your place is saved)",
@@ -809,6 +817,7 @@ class PlayerActivity : ComponentActivity() {
     private fun startCountdown() {
         if (!foreground || inactive || isFinishing || countdown?.isActive == true) return
         val (e, _) = nextEp ?: return
+        bar = false
         nextLabel = "S${e.season} E${e.number} · ${e.title}"
         nextIn = 10
         countdown = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
@@ -816,7 +825,7 @@ class PlayerActivity : ComponentActivity() {
             while (foreground && !inactive && !isFinishing && nextLabel != null) {
                 delay(100)
                 if (!foreground || inactive || isFinishing || nextLabel == null) return@launch
-                nextIn = timer.tick(player.playWhenReady && !paused)
+                nextIn = timer.tick(player.playWhenReady && !paused && !subsPanel && !adjusting)
                 if (nextIn == 0) {
                     playNext()
                     return@launch
@@ -867,6 +876,47 @@ class PlayerActivity : ComponentActivity() {
         app.sideline.tv.data.CrashLog.skipped(e, "remote key (player)"); true
     }
 
+    private fun restartVideo() {
+        stopCountdown()
+        nextCancelled = false
+        skipLabel = null
+        vodKey?.let {
+            getSharedPreferences(app.sideline.tv.data.Profiles.store("resume"), MODE_PRIVATE)
+                .edit().remove(it).apply()
+            SidelineApp.progress.dismiss(it)
+        }
+        player.seekTo(0L)
+        position = 0
+        player.play()
+        bar = false
+        showInfo = false
+    }
+
+    private fun barKey(event: KeyEvent): Boolean {
+        barTick++
+        val key = event.keyCode
+        if (event.repeatCount > 0 && key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT) return true
+        when (key) {
+            KeyEvent.KEYCODE_BACK -> { bar = false; showInfo = false }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> timeline = duration > 0
+            KeyEvent.KEYCODE_DPAD_DOWN -> timeline = false
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val left = key == KeyEvent.KEYCODE_DPAD_LEFT
+                if (timeline) seekBy(if (left) -10_000L else 30_000L)
+                else button = (button + if (left) -1 else 1).coerceIn(0, 2)
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> when {
+                timeline -> togglePause()
+                button == 0 -> subsPanel = true
+                button == 1 -> restartVideo()
+                else -> adjusting = true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> togglePause()
+            else -> return super.dispatchKeyEvent(event)
+        }
+        return true
+    }
+
     private fun handleKey(event: KeyEvent): Boolean {
         if (!::player.isInitialized) return super.dispatchKeyEvent(event)
         // Menu on a game channel: press = stats on/off, hold = other games.
@@ -889,14 +939,20 @@ class PlayerActivity : ComponentActivity() {
         if (catchUpGame != null && event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK)) {
             catchUpGame = null; return true
         }
-        if (nextLabel != null) when (event.keyCode) {
+        val back = event.keyCode == KeyEvent.KEYCODE_BACK
+        val action = back || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+        val owner = keyOwner(back, subsPanel || adjusting, bar, nextLabel != null, !live && skipLabel != null,
+            reminder != null, prompt != null)
+        if (owner == KeyOwner.PANEL) return true // TvDialog dispatches its own keys.
+        if (owner == KeyOwner.BAR) return barKey(event)
+        if (action && owner == KeyOwner.COUNTDOWN) when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { playNext(); return true }
             KeyEvent.KEYCODE_BACK -> { cancelNext(); return true }
         }
-        if (!live && skipLabel != null && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
+        if (action && owner == KeyOwner.SKIP) {
             doSkip(); return true
         }
-        reminder?.let { r ->
+        if (action && owner == KeyOwner.REMINDER) reminder?.let { r ->
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     reminder = null
@@ -912,7 +968,7 @@ class PlayerActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_BACK -> { reminder = null; return true }
             }
         }
-        prompt?.let { p ->
+        if (!action || owner == KeyOwner.GAME) prompt?.let { p ->
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { prompt = null; watchGame(p.game); return true }
                 KeyEvent.KEYCODE_MENU -> {
@@ -926,7 +982,9 @@ class PlayerActivity : ComponentActivity() {
         }
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
-                if (liveMode) zap(-1) else if (!live) subsPanel = true
+                if (liveMode) zap(-1) else if (!live && nextLabel == null && event.repeatCount == 0) {
+                    button = 0; timeline = false; bar = true; barTick++
+                }
                 return true
             }
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> if (liveMode) { zap(1); return true }
@@ -1205,9 +1263,46 @@ class PlayerActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun VodControls(interactive: Boolean) {
+        if (duration > 0) {
+            Column(Modifier.fillMaxWidth().background(if (timeline && bar) C.Surface2 else Color.Transparent,
+                RoundedCornerShape(8.dp)).padding(6.dp)) {
+                ProgressBar(position.toFloat() / duration)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(fmt(position), color = C.Text, fontSize = 15.sp)
+                    if (timeline && bar) Text("◀ −10s    OK play / pause    +30s ▶", color = C.Accent, fontSize = 15.sp)
+                    Text(remaining(duration, position), color = C.Text, fontSize = 15.sp)
+                }
+            }
+        }
+        if (interactive) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("Subtitles", "Play from beginning", "Subtitle size and timing").forEachIndexed { i, name ->
+                val selected = bar && !timeline && button == i
+                Text(name, color = if (selected) C.OnAccent else C.Text, fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.background(if (selected) C.Accent else C.Surface2,
+                        RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp))
+            }
+        }
+    }
+
+    @Composable
     private fun InfoOverlay() {
+        val pinned by prefs.pinnedGames.collectAsState()
+        val panel = subsPanel || adjusting
+        SafeEffect(bar, panel, playing, paused, barTick) {
+            if (bar && !panel && playing && !paused) {
+                delay(8000)
+                bar = false
+                showInfo = false
+            }
+        }
+        val lift = if (!live && !panel && (bar || showInfo || paused))
+            (if (bar || paused) 215 else 170) + 84 * ((pinned.size + 2) / 3) else 0
+        androidx.compose.runtime.SideEffect {
+            playerView?.subtitleView?.translationY = -lift * resources.displayMetrics.density
+        }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            AnimatedVisibility(visible = showInfo && !(paused && !live), enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(visible = (showInfo || bar) && !panel && !(paused && !live), enter = fadeIn(), exit = fadeOut()) {
                 Column(
                     Modifier.fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000), Color(0xF2000000))))
@@ -1250,11 +1345,11 @@ class PlayerActivity : ComponentActivity() {
                             color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp),
                         )
                     } else {
-                        if (duration > 0) {
+                        if (!live) VodControls(bar) else if (duration > 0) {
                             ProgressBar(position.toFloat() / duration)
                             Text("${fmt(position)} / ${fmt(duration)}", color = C.Muted, fontSize = 15.sp)
                         }
-                        Text(if (player.playWhenReady) "OK pause   ◀ −10s   ▶ +30s   ▲ subtitles   ≡ games & scores" + (skipLabel?.let { "   OK on \"$it\"" } ?: "")
+                        if (!bar) Text(if (player.playWhenReady) "OK pause   ◀ −10s   ▶ +30s   ▲ now playing & subtitles   ≡ games" + (skipLabel?.let { "   OK on \"$it\"" } ?: "")
                             else "Paused · OK to resume",
                             color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
                     }
@@ -1529,7 +1624,17 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** ▲ during a movie/episode: Off, built-in tracks, or search OpenSubtitles. */
+    private fun Modifier.panelKeys() = onPreviewKeyEvent { event ->
+        val key = event.nativeKeyEvent
+        when (key.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) togglePause()
+                true
+            }
+            else -> false
+        }
+    }
+
     @Composable
     private fun SubtitlesPanel() {
         val lang by prefs.subsLang.collectAsState()
@@ -1544,7 +1649,7 @@ class PlayerActivity : ComponentActivity() {
         TvDialog({ subsPanel = false }, dim = false) {
             androidx.compose.runtime.CompositionLocalProvider(app.sideline.tv.ui.LocalPanelAlpha provides panelAlpha()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-                Column(Modifier.fillMaxHeight().width(560.dp).background(panelColor()).padding(28.dp)) {
+                Column(Modifier.panelKeys().fillMaxHeight().width(560.dp).background(panelColor()).padding(28.dp)) {
                     Text("Subtitles", color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(12.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
@@ -1624,7 +1729,7 @@ class PlayerActivity : ComponentActivity() {
     /** Movies & episodes: pausing shows what you're watching — description, cast, where you are. */
     @Composable
     private fun PauseOverlay() {
-        AnimatedVisibility(visible = paused && !live, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = paused && !live && !subsPanel && !adjusting, enter = fadeIn(), exit = fadeOut()) {
             val item = vodItem
             val ep = item?.episodeObj
             val series = remember(item) { ep?.let { e -> SidelineApp.repo.series.value.firstOrNull {
@@ -1639,7 +1744,7 @@ class PlayerActivity : ComponentActivity() {
                     startX = (size.width - 64.dp.toPx()).coerceAtLeast(0f), endX = size.width)
                 onDrawBehind { drawRect(cover) }
             }) {
-                Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 64.dp, top = 56.dp, bottom = 40.dp)) {
+                Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 64.dp, top = 40.dp, bottom = (40 + 84 * ((prefs.pinnedGames.value.size + 2) / 3)).dp)) {
                     if (d?.poster != null) {
                         AsyncImage(model = d.poster, contentDescription = null, contentScale = ContentScale.Crop,
                             modifier = Modifier.size(width = 200.dp, height = 300.dp).clip(RoundedCornerShape(12.dp)))
@@ -1667,17 +1772,14 @@ class PlayerActivity : ComponentActivity() {
                                 d.plot.isBlank() -> "No description found for this title."
                                 else -> d.plot
                             },
-                            color = C.Text, fontSize = 17.sp, maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp),
+                            color = C.Text, fontSize = 17.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp),
                         )
                         if (d != null && d.director.isNotBlank()) Text("Director: ${d.director}", color = C.Muted, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(top = 12.dp))
                         if (d != null && d.cast.isNotBlank()) Text("Cast: ${d.cast}", color = C.Muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (d != null && d.plotSource.isNotBlank()) Text(d.plotSource, color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                         Spacer(Modifier.weight(1f))
-                        if (duration > 0) {
-                            ProgressBar(position.toFloat() / duration)
-                            Text("${fmt(position)} / ${fmt(duration)}   ·   ${fmt((duration - position).coerceAtLeast(0))} left", color = C.Muted, fontSize = 15.sp)
-                        }
-                        Text(if (nextLabel != null) "⏯ Resume" else "OK or Play to resume   ◀ −10s   ▶ +30s   ▲ subtitles   ≡ games & scores   Back to exit", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        VodControls(true)
+                        Text(if (nextLabel != null) "⏯ Resume" else "OK resume   ◀ −10s   ▶ +30s   ▲ now playing & subtitles   Back to exit", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }

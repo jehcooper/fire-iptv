@@ -402,7 +402,7 @@ fun SettingsScreen() {
                 Text(
                     "Subtitles built into the video are used first. If there are none, they're fetched from OpenSubtitles.com, " +
                         "which needs a free API key (5 downloads a day; 20 with a free account). " +
-                        "While watching, press ▲ to switch subtitles on/off or pick another.",
+                        "While watching a movie or episode, press ▲ for now playing & subtitles.",
                     color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
                 )
                 Spacer(Modifier.height(8.dp))
