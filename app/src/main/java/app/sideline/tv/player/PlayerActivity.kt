@@ -1857,8 +1857,15 @@ class PlayerActivity : ComponentActivity() {
             }) {
                 Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 64.dp, top = 40.dp, bottom = (40 + 84 * ((prefs.pinnedGames.value.size + 2) / 3)).dp)) {
                     if (d?.poster != null) {
-                        AsyncImage(model = d.poster, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(width = 200.dp, height = 300.dp).clip(RoundedCornerShape(12.dp)))
+                        var wide by remember(d.poster) { mutableStateOf(ep != null) }
+                        AsyncImage(model = d.poster, contentDescription = null, contentScale = ContentScale.Fit,
+                            onSuccess = { result ->
+                                val image = result.result.drawable
+                                if (image.intrinsicWidth > 0 && image.intrinsicHeight > 0)
+                                    wide = image.intrinsicWidth > image.intrinsicHeight
+                            },
+                            modifier = (if (wide) Modifier.size(320.dp, 180.dp) else Modifier.size(200.dp, 300.dp))
+                                .clip(RoundedCornerShape(12.dp)))
                         Spacer(Modifier.width(36.dp))
                     }
                     Column(Modifier.weight(1f)) {
