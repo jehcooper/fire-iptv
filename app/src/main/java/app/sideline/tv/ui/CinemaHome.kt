@@ -68,16 +68,19 @@ internal fun CinemaFeature(local: List<Movie>, atTop: Boolean, playTarget: Focus
     var browsing by remember { mutableStateOf(false) }
     var interaction by remember { mutableStateOf(0) }
     val lastOpened by AppOpens.count
-    val paused = !atTop || gallery || browsing || Pages.stack.isNotEmpty()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateFlow.collectAsState()
+    val paused = state != androidx.lifecycle.Lifecycle.State.RESUMED || !atTop || gallery || browsing || Pages.stack.isNotEmpty()
     SafeEffect(paused, picks, current, interaction, lastOpened) {
         if (!paused && picks.size > 1) {
             delay(20_000)
-            if (SidelineApp.foreground && !paused) selected = picks[(current + 1) % picks.size].movie.key
+            if (lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED && !paused) selected = picks[(current + 1) % picks.size].movie.key
         }
     }
-    DisposableEffect(pick.image, atTop) {
-        Backdrop.url.value = if (atTop) pick.image else null
-        onDispose { Backdrop.url.value = null }
+    val backdrop = LocalBackdrop.current
+    DisposableEffect(backdrop, pick.image, atTop) {
+        backdrop.value = if (atTop) pick.image else null
+        onDispose { backdrop.value = null }
     }
     fun advance(delta: Int) {
         selected = picks[(current + delta + picks.size) % picks.size].movie.key

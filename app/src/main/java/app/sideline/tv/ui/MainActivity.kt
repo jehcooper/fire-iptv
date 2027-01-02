@@ -65,7 +65,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 /** Full-screen picture behind everything (Home's "For you" banner sets it). */
-object Backdrop { val url = mutableStateOf<String?>(null) }
+internal val LocalBackdrop = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<String?>> { error("Missing Home backdrop") }
 
 /** This app's build number (the one in "Empire TV build N"). */
 @Suppress("DEPRECATION")
@@ -88,6 +88,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val launch = intent
+        if (!isTaskRoot && launch.flags and android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK == 0 &&
+            launch.action == android.content.Intent.ACTION_MAIN &&
+            (launch.hasCategory(android.content.Intent.CATEGORY_LAUNCHER) ||
+                launch.hasCategory(android.content.Intent.CATEGORY_LEANBACK_LAUNCHER))) {
+            finish()
+            return
+        }
         setSafeContent { SidelineTheme { Root() } }
     }
 
@@ -131,14 +139,14 @@ private fun Root() {
     var tab by rememberSaveable { mutableStateOf(if (accounts.isEmpty()) Tab.Settings else Tab.Home) }
     val loading by SidelineApp.repo.loading.collectAsState()
     val build = androidx.compose.runtime.remember { buildNumber(ctx) }
-    val backdrop by Backdrop.url
+    val backdrop = remember { mutableStateOf<String?>(null) }
     val glide by SidelineApp.prefs.glide.collectAsState()
 
     BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         // Big background picture (Home banner), fading into the background colour.
-        androidx.compose.animation.Crossfade(backdrop, label = "backdrop") { url ->
+        if (tab == Tab.Home) androidx.compose.animation.Crossfade(backdrop.value, label = "backdrop") { url ->
             if (url != null) Box(Modifier.fillMaxSize()) {
                 coil.compose.AsyncImage(model = url, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     modifier = Modifier.fillMaxSize())
@@ -147,7 +155,7 @@ private fun Root() {
             }
         }
         val entry = remember { TabEntry() }
-        androidx.compose.runtime.CompositionLocalProvider(LocalEntry provides entry) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalEntry provides entry, LocalBackdrop provides backdrop) {
         Column(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             entry.upFromHome = false
             if (e.type == KeyEventType.KeyDown) {
