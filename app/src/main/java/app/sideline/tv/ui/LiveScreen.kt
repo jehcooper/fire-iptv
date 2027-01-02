@@ -308,7 +308,7 @@ fun LiveScreen() {
                     ) { _ ->
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(width = 52.dp, height = 28.dp), contentAlignment = Alignment.Center) {
-                                ChannelLogo(c.logo, Modifier.fillMaxSize())
+                                ChannelLogo(c.logo, Modifier.fillMaxSize(), c.name)
                             }
                             Spacer(Modifier.width(10.dp))
                             val now = clock.value

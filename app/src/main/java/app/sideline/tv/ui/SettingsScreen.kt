@@ -212,7 +212,7 @@ fun SettingsScreen() {
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                     items((confs).distinctBy { it.id }, key = { it.id }) { c ->
-                        Chip(c.short, c.id in favConfs, onClick = { prefs.toggleConference(c.id); SidelineApp.scores.refreshNow() })
+                        Chip(Leagues.conferenceName(c), c.id in favConfs, onClick = { prefs.toggleConference(c.id); SidelineApp.scores.refreshNow() })
                     }
                 }
             }

@@ -814,7 +814,7 @@ fun rememberMatches(game: Game): List<ChannelMatch>? {
 fun MatchRow(m: ChannelMatch, onClick: () -> Unit, modifier: Modifier = Modifier) {
     FocusCard(onClick = onClick, modifier = modifier.fillMaxWidth(), scaleOnFocus = 1.02f) { _ ->
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            ChannelLogo(m.channel.logo, Modifier.size(width = 44.dp, height = 32.dp))
+            ChannelLogo(m.channel.logo, Modifier.size(width = 44.dp, height = 32.dp), m.channel.name)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(m.channel.name, color = C.Text, fontSize = 15.sp)

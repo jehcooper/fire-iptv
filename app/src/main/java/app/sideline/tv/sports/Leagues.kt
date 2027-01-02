@@ -49,16 +49,19 @@ object Leagues {
     )
 
     /** FBS conferences, refreshed from ESPN; this built-in list is only a fallback. */
-    @Volatile var conferences: List<Conference> = listOf(
+    private val builtIn = listOf(
         "1" to "ACC", "151" to "American", "4" to "Big 12", "5" to "Big Ten", "12" to "Conference USA",
         "18" to "FBS Independents", "15" to "MAC", "17" to "Mountain West", "9" to "Pac-12", "8" to "SEC", "37" to "Sun Belt",
     ).map { (id, n) -> Conference(id, n, n, emptyList()) }
 
+    @Volatile var conferences: List<Conference> = builtIn
+    fun conferenceName(c: Conference) = builtIn.firstOrNull { it.id == c.id }?.short ?: c.short
+
     const val CONF_PREFIX = "cfb-conf-"
 
     fun conferenceLeague(c: Conference) = League(
-        id = CONF_PREFIX + c.id, name = c.short, group = "College Football", path = "football/college-football",
-        kind = LeagueKind.TEAM, keywords = listOf("ncaa", "college", "football", c.short.lowercase()),
+        id = CONF_PREFIX + c.id, name = conferenceName(c), group = "College Football", path = "football/college-football",
+        kind = LeagueKind.TEAM, keywords = listOf("ncaa", "college", "football", c.short.lowercase(), conferenceName(c).lowercase()).distinct(),
         query = "groups=${c.id}&limit=300", baseId = "ncaaf", tag = "CFB",
     )
 

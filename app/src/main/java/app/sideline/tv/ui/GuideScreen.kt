@@ -91,7 +91,7 @@ fun ProgramGuide(channels: List<Channel>, time: androidx.compose.runtime.Mutable
                 }
             }
             f?.first?.let { channel ->
-                if (!channel.logo.isNullOrBlank()) ChannelLogo(channel.logo, Modifier.size(width = 225.dp, height = 98.dp).padding(horizontal = 24.dp))
+                ChannelLogo(channel.logo, Modifier.size(width = 225.dp, height = 98.dp).padding(horizontal = 24.dp), channel.name)
             }
         }
 
@@ -168,7 +168,7 @@ private fun GuideRow(
         FocusCard(onClick = { onPick(null) }, onFocus = { onFocus(null) }, modifier = Modifier.width(chanW).fillMaxHeight(),
             scaleOnFocus = 1.0f, shape = RoundedCornerShape(2.dp)) { _ ->
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ChannelLogo(c.logo, Modifier.size(width = 40.dp, height = 28.dp))
+                ChannelLogo(c.logo, Modifier.size(width = 40.dp, height = 28.dp), c.name)
                 Spacer(Modifier.width(8.dp))
                 Text(c.name, color = C.Text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

@@ -1358,12 +1358,12 @@ class PlayerActivity : ComponentActivity() {
                         .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = if (prefs.pinnedGames.value.isEmpty()) 36.dp else (36 + 84 * ((prefs.pinnedGames.value.size + 2) / 3)).dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        current?.logo?.let { if (live) app.sideline.tv.ui.ChannelLogo(it, Modifier.size(width = 96.dp, height = 54.dp)) }
-                        if (live && current?.logo != null) Spacer(Modifier.width(18.dp))
+                        current?.let { if (live) app.sideline.tv.ui.ChannelLogo(it.logo, Modifier.size(width = 96.dp, height = 54.dp), it.name) }
+                        if (live && current != null) Spacer(Modifier.width(18.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (live && !catchUp) {
-                                    if (behindMs > 8_000) Pill("${fmt(behindMs)} BEHIND LIVE", C.Gold) else Pill("LIVE", C.Live, Color.White)
+                                    if (pausedAt != null || paused) Pill("PAUSED", C.Gold) else if (behindMs > 8_000) Pill("${fmt(behindMs)} BEHIND LIVE", C.Gold) else Pill("LIVE", C.Live, Color.White)
                                     Spacer(Modifier.width(10.dp))
                                 }
                                 if (catchUp) { Pill("CATCH-UP", C.Gold); Spacer(Modifier.width(10.dp)) }
@@ -1386,11 +1386,11 @@ class PlayerActivity : ComponentActivity() {
                         if (next != null) Text("Next  ${timeOf(next.start * 1000)}  ${next.title}", color = C.Muted, fontSize = 15.sp, maxLines = 1)
                         Text(
                             buildString {
-                                if (pausedAt != null) append("⏸ PAUSED · ⏯ to carry on     ")
-                                append("OK channels & options   ▲▼ change channel   ◀ last channel   ⏯ pause")
-                                if (ts != null) append("   ⏪ ⏩ 30 s" + if (behindMs > 8_000) " (⏩ to catch up)" else "")
-                                append(if (curGame != null) "   ≡ stats on/off   hold ≡ other games" else "   ≡ games & scores")
-                            },
+                                append("OK channels   ▲▼ tune   ◀ last   ⏯ ")
+                                append(if (pausedAt != null || paused) "resume" else "pause")
+                                if (ts != null) append("   ⏪ ⏩ 30s")
+                                append(if (curGame != null) "   ≡ stats · hold for games" else "   ≡ games")
+                            }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp),
                         )
                     } else {
@@ -1605,7 +1605,7 @@ class PlayerActivity : ComponentActivity() {
         FocusCard(onClick = onClick, onMenu = onMenu, modifier = modifier.fillMaxWidth().height(62.dp), scaleOnFocus = 1.02f,
             shape = RoundedCornerShape(10.dp)) { _ ->
             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                app.sideline.tv.ui.ChannelLogo(c.logo, Modifier.size(width = 56.dp, height = 32.dp))
+                app.sideline.tv.ui.ChannelLogo(c.logo, Modifier.size(width = 56.dp, height = 32.dp), c.name)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -685,8 +685,16 @@ internal fun CinemaAction(label: String, selected: Boolean = false, modifier: Mo
 }
 
 @Composable
-internal fun ChannelLogo(url: String?, modifier: Modifier) {
-    if (url.isNullOrBlank()) Spacer(modifier)
-    else AsyncImage(url, null, modifier.background(C.Text.copy(alpha = .55f), RoundedCornerShape(5.dp)).padding(2.dp),
-        contentScale = ContentScale.Fit)
+internal fun ChannelLogo(url: String?, modifier: Modifier, name: String) {
+    var failed by remember(url) { mutableStateOf(url.isNullOrBlank()) }
+    if (failed) {
+        val initials = remember(name) {
+            name.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.any(Char::isLetter) }
+                .take(3).joinToString("") { it.take(1) }.uppercase().ifBlank { name.take(3).ifBlank { "TV" } }
+        }
+        Box(modifier.background(C.Surface2, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+            Text(initials, color = C.Accent, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+        }
+    } else AsyncImage(url, null, modifier.background(C.Text.copy(alpha = .55f), RoundedCornerShape(5.dp)).padding(2.dp),
+        contentScale = ContentScale.Fit, onError = { failed = true })
 }

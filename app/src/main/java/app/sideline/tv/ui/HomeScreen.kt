@@ -329,7 +329,7 @@ fun OnNowCard(c: app.sideline.tv.data.Channel, favourite: Boolean = true, onClic
         travelling = true, modifier = Modifier.width(300.dp).height(132.dp)) { _ ->
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(14.dp)) {
             androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                ChannelLogo(c.logo, Modifier.size(width = 52.dp, height = 30.dp))
+                ChannelLogo(c.logo, Modifier.size(width = 52.dp, height = 30.dp), c.name)
                 androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
                 Text(c.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
