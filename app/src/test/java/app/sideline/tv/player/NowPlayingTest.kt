@@ -4,6 +4,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NowPlayingTest {
+    @Test fun namingAndRecovery() {
+        assertEquals("Subtitles 2", trackName("  ", null, 1, false, false))
+        assertEquals("Subtitles 1 · forced · for hard of hearing", trackName(null, "und", 0, true, true))
+        assertEquals(java.util.Locale.ENGLISH.displayLanguage, trackName("", "en", 0, false, false))
+        assertEquals(listOf("A", "A (2)"), uniqueNames(listOf("A", "A")))
+        var preference = true
+        subtitleChoice(false, false) { preference = it }
+        assertEquals(true, preference)
+        subtitleChoice(true, false) { preference = it }
+        assertEquals(false, preference)
+    }
     @Test fun routing() {
         for (mask in 0..127) {
             fun bit(i: Int) = mask and (1 shl i) != 0

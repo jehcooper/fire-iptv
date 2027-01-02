@@ -3,6 +3,7 @@ package app.sideline.tv.player
 import app.sideline.tv.ui.fracIn
 
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import app.sideline.tv.ui.tryFocus
 import app.sideline.tv.ui.SafeEffect
 
 import app.sideline.tv.data.Diagnostics
@@ -420,16 +421,29 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------- subtitles ----------
 
-    private data class TextTrack(val group: Tracks.Group, val label: String, val language: String?)
+    private data class TextTrack(val group: Tracks.Group, val index: Int, val label: String, val language: String?) {
+        val selected get() = group.isTrackSelected(index)
+    }
 
-    private fun textTracks(): List<TextTrack> = player.currentTracks.groups
-        .filter { it.type == MC.TRACK_TYPE_TEXT && it.length > 0 }
-        .map { g ->
-            val f = g.getTrackFormat(0)
-            val lang = f.language
-            val name = f.label ?: lang?.let { java.util.Locale(it).displayLanguage.ifBlank { it } } ?: "Unknown"
-            TextTrack(g, name, lang)
+    private fun textTracks(): List<TextTrack> {
+        val tracks = mutableListOf<TextTrack>()
+        for (g in player.currentTracks.groups) if (g.type == MC.TRACK_TYPE_TEXT) {
+            for (i in 0 until g.length) {
+                val f = g.getTrackFormat(i)
+                val label = trackName(f.label, f.language, tracks.size,
+                    f.selectionFlags and MC.SELECTION_FLAG_FORCED != 0,
+                    f.roleFlags and MC.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0)
+                tracks.add(TextTrack(g, i, label, f.language))
+            }
         }
+        return tracks.zip(uniqueNames(tracks.map { it.label })) { t, name -> t.copy(label = name) }
+    }
+
+    private var autoDownload: Job? = null
+    private val subtitleFiles by lazy {
+        getSharedPreferences(app.sideline.tv.data.Profiles.store("subtitleFiles"), MODE_PRIVATE)
+    }
+    private fun fileKey() = "${vodKey}|${prefs.subsLang.value}"
 
     private fun subtitlesActive() = !player.trackSelectionParameters.disabledTrackTypes.contains(MC.TRACK_TYPE_TEXT) &&
         (externalSub != null || player.currentTracks.groups.any { it.type == MC.TRACK_TYPE_TEXT && it.isSelected } || prefs.subsOn.value)
@@ -443,15 +457,24 @@ class PlayerActivity : ComponentActivity() {
         flash("Subtitles caused a playback error on this file, so they're off. Press ▲ for now playing & subtitles.")
     }
 
-    private fun subtitlesOff() {
+    private fun subtitlesOff(userAction: Boolean = false) {
+        autoDownload?.cancel()
+        subtitleChoice(userAction, false, prefs::setSubsOn)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, true).build()
     }
 
-    private fun selectTrack(t: TextTrack) {
+    private fun selectTrack(t: TextTrack, userAction: Boolean = false) {
+        if (userAction) {
+            autoDownload?.cancel()
+            subsRecoveryTried = false
+            listOf("en", "fr", "es", "hi", "de", "pt-br", "ar")
+                .firstOrNull { langMatches(t.language, it) }?.let(prefs::setSubsLang)
+        }
+        subtitleChoice(userAction, true, prefs::setSubsOn)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false)
-            .setOverrideForType(TrackSelectionOverride(t.group.mediaTrackGroup, 0))
+            .setOverrideForType(TrackSelectionOverride(t.group.mediaTrackGroup, t.index))
             .build()
     }
 
@@ -472,11 +495,16 @@ class PlayerActivity : ComponentActivity() {
         val match = tracks.firstOrNull { langMatches(it.language, lang) }
         when {
             match != null -> selectTrack(match)
-            OpenSubtitles.configured && externalSub == null -> lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
+            OpenSubtitles.configured && externalSub == null -> autoDownload = lifecycleScope.launch(app.sideline.tv.data.CrashLog.handler) {
                 try {
+                    val saved = subtitleFiles.getInt(fileKey(), -1)
+                    if (saved >= 0 && java.io.File(cacheDir, "subs/$saved.srt").length() > 0) {
+                        attachOnline(saved)
+                        return@launch
+                    }
                     val results = searchSubs()
                     val best = results.firstOrNull { !it.hearingImpaired } ?: results.firstOrNull()
-                    if (best == null) flash("No ${langName(lang)} subtitles found online") else attachOnline(best)
+                    if (best == null) flash("No ${langName(lang)} subtitles found online") else attachOnline(best.fileId)
                 } catch (e: Exception) { flash(e.message ?: "Couldn't get subtitles") }
             }
             tracks.isNotEmpty() -> { selectTrack(tracks.first()); flash("No ${langName(lang)} subtitles in this file. Showing ${tracks.first().label}") }
@@ -495,10 +523,14 @@ class PlayerActivity : ComponentActivity() {
         return OpenSubtitles.search(title, year, item.season, item.episode, prefs.subsLang.value)
     }
 
-    private suspend fun attachOnline(r: OpenSubtitles.Result) {
+    private suspend fun attachOnline(fileId: Int, userAction: Boolean = false) {
         val url = vodUrl ?: return
         flash("Loading subtitles…")
-        val file = OpenSubtitles.download(this, r.fileId)
+        val key = fileKey()
+        val file = OpenSubtitles.download(this, fileId)
+        if (live || inactive || key != fileKey()) return
+        subtitleFiles.edit().putInt(key, fileId).apply()
+        subtitleChoice(userAction, true, prefs::setSubsOn)
         externalSub = file
         subsRecoveryTried = false
         val pos = player.currentPosition
@@ -1645,23 +1677,31 @@ class PlayerActivity : ComponentActivity() {
         val first = remember { FocusRequester() }
         val scope = app.sideline.tv.ui.rememberSafeScope()
         val textOn = !player.trackSelectionParameters.disabledTrackTypes.contains(MC.TRACK_TYPE_TEXT)
-        SafeEffect(Unit) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
+        val active = tracks.indexOfFirst { textOn && it.selected }
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        SafeEffect(active) {
+            list.scrollToItem(if (active < 0) 0 else active + 2)
+            repeat(12) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (first.tryFocus()) return@SafeEffect
+            }
+        }
         TvDialog({ subsPanel = false }, dim = false) {
-            androidx.compose.runtime.CompositionLocalProvider(app.sideline.tv.ui.LocalPanelAlpha provides panelAlpha()) {
+            androidx.compose.runtime.CompositionLocalProvider(app.sideline.tv.ui.LocalPanelAlpha provides 1f) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-                Column(Modifier.panelKeys().fillMaxHeight().width(560.dp).background(panelColor()).padding(28.dp)) {
+                Column(Modifier.panelKeys().fillMaxHeight().width(560.dp).background(C.Bg).padding(28.dp)) {
                     Text("Subtitles", color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(12.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
+                    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 40.dp)) {
                         item {
-                            Chip(if (!textOn) "✓ Off" else "Off", !textOn, modifier = Modifier.focusRequester(first), onClick = {
-                                subtitlesOff(); subsPanel = false
+                            Chip(if (active < 0) "✓ Off" else "Off", active < 0, modifier = if (active < 0) Modifier.focusRequester(first) else Modifier, onClick = {
+                                subtitlesOff(true); subsPanel = false
                             })
                         }
                         if (tracks.isNotEmpty()) item { Text("In this file", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
-                        items((tracks).distinctBy { it.group.mediaTrackGroup.id + it.label }, key = { "t:" + it.group.mediaTrackGroup.id + it.label }) { t ->
-                            val on = textOn && t.group.isSelected
-                            Chip(if (on) "✓ ${t.label}" else t.label, on, onClick = { selectTrack(t); subsPanel = false })
+                        items(tracks, key = { "t:" + it.label }) { t ->
+                            val on = textOn && t.selected
+                            Chip(if (on) "✓ ${t.label}" else t.label, on, modifier = if (on) Modifier.focusRequester(first) else Modifier, onClick = { selectTrack(t, true); subsPanel = false })
                         }
                         item {
                             Text("Online (OpenSubtitles, ${langName(lang)})", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
@@ -1684,7 +1724,7 @@ class PlayerActivity : ComponentActivity() {
                                     if (busy) return@FocusCard
                                     busy = true; status = "Downloading…"
                                     scope.launch {
-                                        try { attachOnline(r); subsPanel = false }
+                                        try { autoDownload?.cancel(); attachOnline(r.fileId, true); subsPanel = false }
                                         catch (e: Exception) { status = e.message ?: "Download failed" }
                                         busy = false
                                     }
